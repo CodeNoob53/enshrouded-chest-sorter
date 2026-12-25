@@ -1,0 +1,7 @@
+/build*/
+/dist/
+__pycache__/
+# game files and dumps must never be committed
+*.kfc
+*.kfc_resources
+/items*.csv
