@@ -1,0 +1,40 @@
+name: Release
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that the versions agree
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          grep -qF "VERSION $version " CMakeLists.txt || { echo "::error::CMakeLists.txt has another version"; exit 1; }
+          awk -v head="## [$version]" 'index($0, head) == 1 {on = 1; next} /^## \[|^\[/ {on = 0} on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "::error::CHANGELOG.md has no section for $version"; exit 1; }
+      - run: cmake -B build -A x64
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package
+        run: |
+          mkdir -p dist/package
+          cp build/Release/dinput8.dll config/chest-sorter.ini README.md README.uk.md LICENSE dist/package/
+          (cd dist/package && 7z a "../enshrouded-chest-sorter-$VERSION.zip" .)
+          (cd dist && sha256sum "enshrouded-chest-sorter-$VERSION.zip" > SHA256SUMS.txt)
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          [[ "$VERSION" == 0.* ]] && flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt \
+            --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md "${flags[@]}"
