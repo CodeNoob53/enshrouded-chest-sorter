@@ -47,7 +47,7 @@ bool put(Chest& chest, ChestStack stack) {
         s.amount += part;
         stack.amount -= part;
         stack.move = kMixed;
-        if (s.move != SIZE_MAX) s.move = kMixed;
+        s.move = kMixed;  // its amount is no longer what the game has
         if (stack.amount == 0) return true;
     }
     chest.stacks.push_back(std::move(stack));

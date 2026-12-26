@@ -964,6 +964,26 @@ void test_real_transfer(uint8_t* module) {
     finished = distribute(r.game, r.api, large.ecs(), large.action(), many_after, no_room);
     CHECK(!finished.problem.empty() && !finished.must_stop && finished.moved.empty() && finished.left.size() == 1);
 
+    // Three full chests in a ring, too much for one transaction.
+    FakeWorld ring;
+    ring.add_item(kWood, wood.info);
+    ring.add_item(kOre, ore.info);
+    for (uint32_t c = 0; c < 3; ++c) {
+        ring.add_chest(41 + c, "", std::vector<std::vector<uint32_t>>(128, {c == 0 ? kOre : kWood, c == 0 ? 100u : 50u, 0}), 16);
+    }
+    ring.open(41);
+    const auto full = read_base(r.game, ring.ecs(), ring.action()).chests;
+    Plan around;
+    for (size_t c = 0; c < 3; ++c) {
+        for (uint32_t slot = 0; slot < 128; ++slot) {
+            const auto& s = full[c].cells[slot].stack;
+            around.moves.push_back({c, (c + 1) % 3, {s.item_id, 0, s.amount, max_stack(s.info), 0, "x", kNoGroup, kNoGroup, slot}});
+        }
+    }
+    finished = distribute(r.game, r.api, ring.ecs(), ring.action(), full, around);
+    CHECK(finished.problem.empty() && finished.moved.size() == 384);
+    CHECK(count_items(read_base(r.game, ring.ecs(), ring.action()).chests) == count_items(full));
+
     // Incomplete stacks are merged first, only where the player allows it.
     FakeWorld untidy;
     untidy.add_item(kOre, ore.info);

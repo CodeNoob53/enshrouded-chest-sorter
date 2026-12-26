@@ -170,7 +170,7 @@ std::string find_transfer_api(uint8_t* module, TransferApi& api) {
     return missing;
 }
 
-Steps make_steps(const std::vector<RawChest>& chests, const Plan& plan) {
+Steps make_steps(const std::vector<RawChest>& chests, const Plan& plan, std::span<const Move> later) {
     Steps steps;
     // What the slots hold while the steps are done: first everything that moves
     // is taken out, then it is put in, so two full chests can swap.
@@ -195,6 +195,8 @@ Steps make_steps(const std::vector<RawChest>& chests, const Plan& plan) {
         moving.push_back(*stack);
         *stack = {};
     }
+    std::set<std::pair<size_t, size_t>> leaving;
+    for (const auto& move : later) leaving.insert({move.from, move.stack.slot});
     for (size_t m = 0; m < moving.size(); ++m) {
         auto stack = moving[m];
         const auto to = plan.moves[m].to;
@@ -206,7 +208,7 @@ Steps make_steps(const std::vector<RawChest>& chests, const Plan& plan) {
         };
         for (size_t s = 0; s < slots[to].size() && stack.amount && !stack.instance_id; ++s) {
             const auto& slot = slots[to][s];
-            if (slot.item_id != stack.item_id || slot.instance_id || slot.amount >= most) continue;
+            if (slot.item_id != stack.item_id || slot.instance_id || slot.amount >= most || leaving.contains({to, s})) continue;
             put(s, std::min(stack.amount, most - slot.amount));
         }
         for (size_t s = 0; s < slots[to].size() && stack.amount; ++s) {
@@ -308,6 +310,53 @@ std::string find_missing(const std::vector<RawChest>& before, const std::vector<
 
 namespace {
 
+// Puts the moves in an order that can be interrupted almost anywhere: each one
+// finds a free slot, or belongs to a ring of full chests that stands together.
+std::vector<Move> in_order(const std::vector<RawChest>& chests, std::vector<Move> moves) {
+    std::vector<size_t> free;
+    for (const auto& chest : chests) {
+        free.push_back(static_cast<size_t>(std::count_if(chest.cells.begin(), chest.cells.end(),
+                                                         [](const auto& cell) { return cell.stack.item_id == 0; })));
+    }
+    std::vector<Move> result;
+    const auto known = [&](const Move& m) { return m.from < free.size() && m.to < free.size(); };
+    if (!std::all_of(moves.begin(), moves.end(), known)) return moves;
+    const auto emit = [&](size_t i) {
+        result.push_back(moves[i]);
+        moves.erase(moves.begin() + static_cast<std::ptrdiff_t>(i));
+    };
+    while (!moves.empty()) {
+        const auto open = std::find_if(moves.begin(), moves.end(), [&](const Move& m) { return free[m.to] > 0; });
+        if (open != moves.end()) {
+            --free[open->to];
+            ++free[open->from];
+            emit(static_cast<size_t>(open - moves.begin()));
+            continue;
+        }
+        // Every target is full: follow the moves until they come back.
+        std::vector<size_t> path{0};
+        for (;;) {
+            const auto to = moves[path.back()].to;
+            const auto start = std::find_if(path.begin(), path.end(), [&](size_t i) { return moves[i].from == to; });
+            if (start != path.end()) {
+                path.erase(path.begin(), start);
+                break;
+            }
+            const auto next = std::find_if(moves.begin(), moves.end(), [&](const Move& m) { return m.from == to; });
+            if (next == moves.end()) {  // nothing leaves this chest: the stack is added to another one
+                path = {path.back()};
+                ++free[moves[path.back()].from];
+                break;
+            }
+            path.push_back(static_cast<size_t>(next - moves.begin()));
+        }
+        for (const auto i : path) result.push_back(moves[i]);
+        std::sort(path.rbegin(), path.rend());
+        for (const auto i : path) moves.erase(moves.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+    return result;
+}
+
 // Lets the game sort these chests. chests is what they all hold and is read
 // again. Returns what went wrong, then nothing more may be moved.
 std::string sort_chests(const GameApi& game, void* ecs, const uint8_t* action, const std::set<uint32_t>& ids,
@@ -333,16 +382,18 @@ std::string sort_chests(const GameApi& game, void* ecs, const uint8_t* action, c
 Distribution distribute(const GameApi& game, const TransferApi& api, void* ecs, const uint8_t* action,
                         const std::vector<RawChest>& before, const Plan& plan) {
     Distribution result;
-    result.left = plan.moves;
+    result.left = in_order(before, plan.moves);
     auto chests = before;
     while (!result.left.empty()) {
         // As many moves as fit into one transaction.
-        Plan part{result.left, {}};
-        auto steps = make_steps(chests, part);
+        const auto most = std::min(result.left.size(), kMaxSteps / 2);
+        Plan part{{result.left.begin(), result.left.begin() + static_cast<std::ptrdiff_t>(most)}, {}};
+        const auto later = [&] { return std::span<const Move>(result.left).subspan(part.moves.size()); };
+        auto steps = make_steps(chests, part, later());
         const auto problem = steps.problem;
         while (!steps.problem.empty() && !part.moves.empty()) {
             part.moves.pop_back();
-            steps = make_steps(chests, part);
+            steps = make_steps(chests, part, later());
         }
         if (part.moves.empty()) {
             result.problem = problem;

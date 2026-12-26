@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -38,7 +39,8 @@ struct Steps {
 
 // Turns the plan into slots. The plan must be made for the same chests, in the
 // same order.
-Steps make_steps(const std::vector<RawChest>& chests, const Plan& plan);
+// Stacks that move only later, in another transaction, stay untouched.
+Steps make_steps(const std::vector<RawChest>& chests, const Plan& plan, std::span<const Move> later = {});
 
 struct Transfer {
     std::string problem;       // empty if every step has worked, otherwise all are taken back
