@@ -96,7 +96,7 @@ If there are more groups than chests, groups of one category share a chest.
 | one item that fills it alone | `Goat bait` |
 | one group | `Ore` |
 | one subgroup that fills it | `Staves` |
-| several kinds of one group | `Swords, Axes` |
+| several kinds of one group | `Weapons` |
 | several groups of one category | `Supplies` |
 | groups with nothing in common | none |
 

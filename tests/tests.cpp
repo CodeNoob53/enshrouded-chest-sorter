@@ -617,7 +617,7 @@ void test_subgroups(const Rules& rules, const std::string& csv) {
     for (size_t c = 0; c < 4; ++c) {
         CHECK(used[c] <= 24);
         if (arsenal[c].spare) continue;
-        CHECK(arsenal[c].suggested_name != "Зброя" && !arsenal[c].groups.empty());
+        CHECK((arsenal[c].suggested_name == "Зброя") == (arsenal[c].groups.size() > 1) && !arsenal[c].groups.empty());
         for (const auto g : arsenal[c].groups) places[g].insert(c);
         std::printf("divided: %s\n", arsenal[c].suggested_name.c_str());
     }
