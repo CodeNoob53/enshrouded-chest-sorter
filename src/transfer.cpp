@@ -78,9 +78,9 @@ Outcome run(const TransferApi& api, void* transaction, const void* parameters, c
     }
 }
 
-bool take_back(const TransferApi& api, void* transaction) noexcept {
+bool finish_with(const TransferApi& api, void* transaction, void (*finish)(void*)) noexcept {
     __try {
-        api.discard(transaction);
+        finish(transaction);
         api.destroy(transaction);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -117,6 +117,11 @@ constexpr std::string_view kDiscard =
     "8B F9 44 8B EE 48 85 C0 0F 84 ?? ?? ?? ?? 49 89 5B D0 48 8D 1D ?? ?? ?? ?? 49 89 7B C8 4D 89 63 C0 66 66 66 "
     "0F 1F 84 00 00 00 00 00 49 8B 16 49 2B C5 48 FF C8 4C 6B E0 34 4D 03 A7 F0 00 00 00";
 
+constexpr std::string_view kCommit =
+    "40 55 53 41 55 48 8D AC 24 30 FC FF FF 48 81 EC D0 04 00 00 F6 81 B0 00 00 00 40 4C 8B E9 75 1E 48 83 B9 A0 "
+    "00 00 00 00 48 8D 99 48 71 00 00 48 89 9D F0 03 00 00 75 17 48 83 3B 00 74 18 E8 ?? ?? ?? ?? 48 81 C4 D0 04 "
+    "00 00 41 5D 5B 5D C3 48 89 9D F0 03 00 00 48 89 B4 24 C8 04 00 00 48 8D 4D 80";
+
 }  // namespace
 
 std::string find_transfer_api(uint8_t* module, TransferApi& api) {
@@ -134,6 +139,7 @@ std::string find_transfer_api(uint8_t* module, TransferApi& api) {
     assign(api.take, find("take", kTake));
     assign(api.put, find("put", kPut));
     assign(api.discard, find("discard", kDiscard));
+    assign(api.commit, find("commit", kCommit));
     return missing;
 }
 
@@ -185,7 +191,33 @@ Steps make_steps(const std::vector<RawChest>& chests, const Plan& plan) {
     return steps;
 }
 
-Rehearsal rehearse(const TransferApi& api, void* ecs, const uint8_t* action, const Steps& steps) {
+Plan first_simple_move(const std::vector<RawChest>& chests, const Plan& plan) {
+    for (const auto& move : plan.moves) {
+        const Plan one{{move}, {}};
+        if (move.stack.instance_id == 0 && make_steps(chests, one).problem.empty()) return one;
+    }
+    return {};
+}
+
+std::vector<RawChest> after_steps(std::vector<RawChest> chests, const Steps& steps) {
+    const auto stack_at = [&](const Step& step) -> ItemStack& {
+        for (auto& chest : chests) {
+            for (auto& cell : chest.cells) {
+                if (cell.inventory == step.inventory && cell.index == step.index) return cell.stack;
+            }
+        }
+        static ItemStack nowhere;
+        return nowhere;
+    };
+    for (const auto& step : steps.takes) stack_at(step) = {};
+    for (const auto& step : steps.puts) {
+        auto& stack = stack_at(step);
+        stack = {step.item_id, step.instance_id, stack.amount + step.amount, 0, step.info};
+    }
+    return chests;
+}
+
+Transfer transfer(const TransferApi& api, void* ecs, const uint8_t* action, const Steps& steps, Finish finish) {
     if (!steps.problem.empty()) return {steps.problem, false};
     alignas(16) uint8_t parameters[kParametersSize]{};
     std::memcpy(parameters + kParameterEcs, &ecs, sizeof ecs);
@@ -200,7 +232,12 @@ Rehearsal rehearse(const TransferApi& api, void* ecs, const uint8_t* action, con
     const auto transaction = std::make_unique<Block>();
     const auto outcome = run(api, transaction->bytes, parameters, steps.takes.data(), steps.takes.size(),
                              steps.puts.data(), steps.puts.size());
-    if (!take_back(api, transaction->bytes)) return {"the game could not take the steps back", true};
+    // Anything but a complete success is taken back.
+    if (outcome.result == Result::kDone && finish == Finish::kKeep) {
+        if (finish_with(api, transaction->bytes, api.commit)) return {};
+        return {"an error inside the game while it kept the changes", true};
+    }
+    if (!finish_with(api, transaction->bytes, api.discard)) return {"the game could not take the steps back", true};
 
     const auto where = " step " + std::to_string(outcome.step + 1) + ", code " + std::to_string(outcome.error);
     switch (outcome.result) {

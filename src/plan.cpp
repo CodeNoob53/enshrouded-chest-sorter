@@ -452,5 +452,6 @@ std::string describe(const std::vector<Chest>& chests, const Plan& plan, const R
         text += "Would stay, no space: " + std::to_string(plan.no_space.size()) + " stacks\n";
         for (const auto& move : plan.no_space) text += line(chests, move);
     }
-    return text + "Nothing was moved, this version only writes the log";
+    text.pop_back();  // the last line break
+    return text;
 }

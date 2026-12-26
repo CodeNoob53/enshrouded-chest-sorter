@@ -192,7 +192,7 @@ void test_chest_names(const Rules& rules, const std::string& ini, const std::str
     CHECK(ChestNames::build(table, small, "", [](uint32_t) { return ""; }).display_name(0) == "Ore");
     CHECK(ChestNames::build("", small, "de-DE", game).display_name(0) == "Ore");
 
-    CHECK(!read_chest_options(ini).rehearse && read_chest_options("[chests]\nmove_items = 1 ; x\n").rehearse);
+    CHECK(read_chest_options(ini).move_items == 0 && read_chest_options("[chests]\nmove_items = 2 ; x\n").move_items == 2);
     CHECK(read_chest_options(ini).log_plan && !read_chest_options("").log_plan);
     CHECK(!read_chest_options("[chests]\nlog_plan = 0 ; 1 - yes\n").log_plan);
     CHECK(read_chest_options("[chests]\nlog_plan = 1   ; 1 - yes, 0 - no\n").log_plan);
@@ -768,7 +768,7 @@ void test_real_transfer(uint8_t* module) {
     world.add_instance(900);
     world.add_instance(901);
     // 11 keeps ore, 12 wood, 13 maces. 11 and 12 are full.
-    world.add_chest(11, "A", {{kOre, 60, 0}, {kWood, 50, 0}, {kWood, 30, 0}, {kMace, 1, 900}, {kOre, 100, 0}, {kOre, 100, 0}, {kOre, 100, 0}, {kOre, 100, 0}});
+    world.add_chest(11, "A", {{kOre, 30, 0}, {kWood, 50, 0}, {kWood, 30, 0}, {kMace, 1, 900}, {kOre, 100, 0}, {kOre, 100, 0}, {kOre, 100, 0}, {kOre, 100, 0}});
     world.add_chest(12, "B", {{kWood, 40, 0}, {kOre, 70, 0}, {kWood, 50, 0}, {kWood, 50, 0}, {kWood, 50, 0}, {kWood, 50, 0}, {kWood, 50, 0}, {kMace, 1, 901}});
     world.add_chest(13, "C", {});
     world.open(11);
@@ -798,11 +798,11 @@ void test_real_transfer(uint8_t* module) {
         g_rehearsal.api.discard(transaction);
     };
     const auto now = [&] { return read_base(r.game, world.ecs(), world.action()).chests; };
-    auto result = rehearse(watched, world.ecs(), world.action(), steps);
+    auto result = transfer(watched, world.ecs(), world.action(), steps, Finish::kTakeBack);
     if (!result.problem.empty()) std::printf("rehearsal: %s\n", result.problem.c_str());
     CHECK(result.problem.empty() && !result.must_stop);
     // In between everything really was where the plan wants it.
-    CHECK((count_items(r.moved.chests, 11) == std::map<uint32_t, uint32_t>{{kOre, 530}}));
+    CHECK((count_items(r.moved.chests, 11) == std::map<uint32_t, uint32_t>{{kOre, 500}}));
     CHECK((count_items(r.moved.chests, 12) == std::map<uint32_t, uint32_t>{{kWood, 370}}));
     CHECK((count_items(r.moved.chests, 13) == std::map<uint32_t, uint32_t>{{kMace, 2}}));
     CHECK(count_items(r.moved.chests) == count_items(before.chests));
@@ -816,11 +816,11 @@ void test_real_transfer(uint8_t* module) {
     broken.puts.back().item_id = kOre;
     broken.puts.back().info = ore.info;
     broken.puts.back().instance_id = 0;  // ore into the slot of a mace
-    result = rehearse(r.api, world.ecs(), world.action(), broken);
+    result = transfer(r.api, world.ecs(), world.action(), broken, Finish::kTakeBack);
     CHECK(!result.problem.empty() && !result.must_stop && find_difference(before.chests, now()).empty());
     broken = steps;
     broken.takes.back().amount += 1;
-    result = rehearse(r.api, world.ecs(), world.action(), broken);
+    result = transfer(r.api, world.ecs(), world.action(), broken, Finish::kTakeBack);
     CHECK(!result.problem.empty() && !result.must_stop && find_difference(before.chests, now()).empty());
 
     // An error inside the game: taken back too, but moving has to stop.
@@ -828,14 +828,32 @@ void test_real_transfer(uint8_t* module) {
     crashing.put = [](void*, void*, uint64_t, const uint8_t*, uint32_t, uint32_t) -> void* {
         return reinterpret_cast<void*>(static_cast<uintptr_t>(*reinterpret_cast<volatile int*>(0x10)));
     };
-    result = rehearse(crashing, world.ecs(), world.action(), steps);
+    result = transfer(crashing, world.ecs(), world.action(), steps, Finish::kTakeBack);
     CHECK(result.must_stop && find_difference(before.chests, now()).empty());
-    CHECK(!rehearse(r.api, world.ecs(), nullptr, steps).problem.empty());
+    CHECK(!transfer(r.api, world.ecs(), nullptr, steps, Finish::kTakeBack).problem.empty());
 
     // The description of another item is refused.
     auto mixed_up = before.chests;
     mixed_up[0].cells[3].stack.info = ore.info;
     CHECK(!make_steps(mixed_up, plan).problem.empty());
+
+    // One simple stack, kept. No maces: they have a state of their own.
+    const auto one = first_simple_move(before.chests, plan);
+    CHECK(one.moves.size() == 1 && one.moves[0].stack.instance_id == 0);
+    const auto one_step = make_steps(before.chests, one);
+    result = transfer(r.api, world.ecs(), world.action(), one_step, Finish::kKeep);
+    if (!result.problem.empty()) std::printf("keep: %s\n", result.problem.c_str());
+    CHECK(result.problem.empty() && !result.must_stop);
+    const auto kept = now();
+    CHECK(find_difference(after_steps(before.chests, one_step), kept).empty());
+    CHECK(!find_difference(before.chests, kept).empty() && count_items(kept) == count_items(before.chests));
+
+    // Without room for a whole stack there is no simple move.
+    auto full = before.chests;
+    for (auto& cell : full[0].cells) if (cell.stack.item_id == kOre) cell.stack.amount = 100;
+    auto only_ore = plan;
+    std::erase_if(only_ore.moves, [&](const Move& m) { return m.stack.item_id != kOre; });
+    CHECK(only_ore.moves.size() == 1 && first_simple_move(full, only_ore).moves.empty());
 
     // A plan for other chests is refused.
     auto wrong = plan;

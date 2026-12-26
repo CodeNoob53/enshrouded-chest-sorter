@@ -17,6 +17,7 @@ struct TransferApi {
     void* (*put)(void* out, void* transaction, uint64_t slot, const uint8_t* info, uint32_t instance_id,
                  uint32_t amount);
     void (*discard)(void* transaction);
+    void (*commit)(void* transaction);
 };
 
 // Returns an empty string, or what was not recognised in this game version.
@@ -39,13 +40,22 @@ struct Steps {
 // same order.
 Steps make_steps(const std::vector<RawChest>& chests, const Plan& plan);
 
-struct Rehearsal {
-    std::string problem;       // empty if every step has worked
+// The first move of the plan that can be done alone and is simple: an ordinary
+// stack without a state of its own. No moves if there is none.
+Plan first_simple_move(const std::vector<RawChest>& chests, const Plan& plan);
+
+struct Transfer {
+    std::string problem;       // empty if every step has worked, otherwise all are taken back
     bool must_stop = false;    // the game may be in a state nobody expects
 };
 
-// Does all steps and takes them back.
-Rehearsal rehearse(const TransferApi& api, void* ecs, const uint8_t* action, const Steps& steps);
+enum class Finish { kTakeBack, kKeep };
+
+// Does all steps, then takes them back or keeps them.
+Transfer transfer(const TransferApi& api, void* ecs, const uint8_t* action, const Steps& steps, Finish finish);
+
+// What the chests must look like after the steps.
+std::vector<RawChest> after_steps(std::vector<RawChest> chests, const Steps& steps);
 
 // Compares all slots. Returns an empty string or the first difference.
 std::string find_difference(const std::vector<RawChest>& before, const std::vector<RawChest>& after);

@@ -99,28 +99,49 @@ std::string read_names_csv() {
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
-// Lets the game do the whole plan and take it back, then looks at every slot.
-void rehearse_plan(void* ecs, const uint8_t* action, const std::vector<RawChest>& before, const Plan& plan) {
+std::string describe_steps(const Steps& steps) {
+    return std::to_string(steps.takes.size()) + (steps.takes.size() == 1 ? " stack" : " stacks") + " into " +
+           std::to_string(steps.puts.size()) + (steps.puts.size() == 1 ? " slot" : " slots");
+}
+
+// Lets the game carry out the plan, then compares every slot with what is
+// expected: the same as before a rehearsal, or as planned.
+void carry_out(void* ecs, const uint8_t* action, const std::vector<RawChest>& before, const Plan& plan) {
     if (!g_can_transfer) {
-        log("Rehearsal: not possible, see the messages above");
+        log("Moving is off, see the messages above");
         return;
     }
-    if (plan.moves.empty()) {
-        log("Rehearsal: there is nothing to move");
+    const bool rehearsal = g_options.move_items == 1;
+    const auto wanted = rehearsal ? plan : first_simple_move(before, plan);
+    if (wanted.moves.empty()) {
+        log(plan.moves.empty() ? "There is nothing to move" : "There is no simple stack to move");
         return;
     }
-    const auto steps = make_steps(before, plan);
-    const auto rehearsal = rehearse(g_transfer, ecs, action, steps);
+    const auto steps = make_steps(before, wanted);
+    const auto result = steps.problem.empty()
+                            ? transfer(g_transfer, ecs, action, steps, rehearsal ? Finish::kTakeBack : Finish::kKeep)
+                            : Transfer{steps.problem, false};
+    const bool kept = result.problem.empty() && !rehearsal;
+    if (!result.problem.empty()) {
+        log("Moving has not worked: " + result.problem + ". " +
+            (result.must_stop ? "The state of the chests is unknown" : "Everything is as before"));
+    } else if (rehearsal) {
+        log("Rehearsal: " + describe_steps(steps) + ", then everything was taken back");
+    } else {
+        const auto& move = wanted.moves.front();
+        log("MOVED " + std::to_string(move.stack.amount) + " x " + move.stack.item_name + " from chest #" +
+            std::to_string(before[move.from].id) + " to chest #" + std::to_string(before[move.to].id) + ": " +
+            describe_steps(steps));
+    }
+
     const auto after = read_base(g_game, ecs, action);
-    const auto difference = after.problem.empty() ? find_difference(before, after.chests) : after.problem;
-    log(rehearsal.problem.empty() ? "Rehearsal: " + std::to_string(steps.takes.size()) + " stacks were taken and put into " +
-                                        std::to_string(steps.puts.size()) + " slots, then everything was taken back"
-                                  : "Rehearsal: " + rehearsal.problem + ". Everything was taken back");
+    const auto expected = kept ? after_steps(before, steps) : before;
+    const auto difference = after.problem.empty() ? find_difference(expected, after.chests) : after.problem;
     size_t slots = 0;
     for (const auto& chest : before) slots += chest.cells.size();
-    log(difference.empty() ? "Checked: all " + std::to_string(slots) + " slots are as before"
-                           : "WARNING: something is different after the rehearsal: " + difference);
-    if (rehearsal.must_stop || !difference.empty()) {
+    log(difference.empty() ? "Checked: all " + std::to_string(slots) + (kept ? " slots are as planned" : " slots are as before")
+                           : "WARNING: not everything is where it should be: " + difference);
+    if (result.must_stop || !difference.empty()) {
         g_can_transfer = false;
         log("WARNING: moving is off until the game is started again. Restore your saves if an item is missing");
     }
@@ -168,7 +189,11 @@ void log_plan(void* ecs, const uint8_t* action) {
     if (g_options.assign) assign_groups(chests, g_rules, names, g_options, g_balance);
     const auto plan = plan_distribution(chests);
     log(describe(chests, plan, g_rules));
-    if (g_options.rehearse) rehearse_plan(ecs, action, snapshot.chests, plan);
+    if (g_options.move_items) {
+        carry_out(ecs, action, snapshot.chests, plan);
+    } else {
+        log("Nothing was moved, this is only the plan");
+    }
 }
 
 void sort_inventory_replacement(void* ecs, void* action) noexcept {
@@ -190,7 +215,7 @@ void install_chest_log(uint8_t* module, uint8_t* sort_routine) {
     }
     log(redirect_call(g_game.sort_inventory_call, spare_code(sort_routine, 0),
                       reinterpret_cast<const void*>(&sort_inventory_replacement))
-            ? "Chest log is ready, nothing will be moved between chests"
+            ? "Chest log is ready"
             : "Chest log is off, could not patch memory");
     const auto unknown = find_transfer_api(module, g_transfer);
     g_can_transfer = unknown.empty();
