@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 362" role="img" aria-labelledby="t" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<title id="t">Three mixed chests become three chests with one kind of items each</title>
+<rect width="880" height="362" rx="14" fill="#1b2027"/>
+<text x="28" y="36" fill="#aab4c0" font-size="16">Before</text><text x="516" y="36" fill="#aab4c0" font-size="16">After</text>
+<rect x="28" y="52" width="336" height="90" rx="9" fill="#262d36" stroke="#46505c" stroke-width="1.5"/>
+<text x="42" y="79" fill="#8f9aa6" font-size="17" font-weight="400">no name</text>
+<rect x="42" y="94" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="81" y="94" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="120" y="94" width="33" height="33" rx="5" fill="#d1a93d"/>
+<rect x="159" y="94" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="198" y="94" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="237" y="94" width="33" height="33" rx="5" fill="#d1a93d"/>
+<rect x="276" y="94" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="315" y="94" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="28" y="152" width="336" height="90" rx="9" fill="#262d36" stroke="#46505c" stroke-width="1.5"/>
+<text x="42" y="179" fill="#8f9aa6" font-size="17" font-weight="400">no name</text>
+<rect x="42" y="194" width="33" height="33" rx="5" fill="#d1a93d"/>
+<rect x="81" y="194" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="120" y="194" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="159" y="194" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="198" y="194" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="237" y="194" width="33" height="33" rx="5" fill="#d1a93d"/>
+<rect x="276" y="194" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="315" y="194" width="33" height="33" rx="5" fill="#d1a93d"/>
+<rect x="28" y="252" width="336" height="90" rx="9" fill="#262d36" stroke="#46505c" stroke-width="1.5"/>
+<text x="42" y="279" fill="#8f9aa6" font-size="17" font-weight="400">no name</text>
+<rect x="42" y="294" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="81" y="294" width="33" height="33" rx="5" fill="#d1a93d"/>
+<rect x="120" y="294" width="33" height="33" rx="5" fill="#d1a93d"/>
+<rect x="159" y="294" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="198" y="294" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="237" y="294" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="276" y="294" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="315" y="294" width="33" height="33" rx="5" fill="#d1a93d"/>
+<rect x="516" y="52" width="336" height="90" rx="9" fill="#262d36" stroke="#d6b25e" stroke-width="1.5"/>
+<text x="530" y="79" fill="#f3e3b3" font-size="17" font-weight="600">Ore</text>
+<rect x="530" y="94" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="569" y="94" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="608" y="94" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="647" y="94" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="686" y="94" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="725" y="94" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="764" y="94" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="803" y="94" width="33" height="33" rx="5" fill="#c9783c"/>
+<rect x="516" y="152" width="336" height="90" rx="9" fill="#262d36" stroke="#d6b25e" stroke-width="1.5"/>
+<text x="530" y="179" fill="#f3e3b3" font-size="17" font-weight="600">Wood</text>
+<rect x="530" y="194" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="569" y="194" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="608" y="194" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="647" y="194" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="686" y="194" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="725" y="194" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="764" y="194" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="803" y="194" width="33" height="33" rx="5" fill="#7fa650"/>
+<rect x="516" y="252" width="336" height="90" rx="9" fill="#262d36" stroke="#d6b25e" stroke-width="1.5"/>
+<text x="530" y="279" fill="#f3e3b3" font-size="17" font-weight="600">Supplies</text>
+<rect x="530" y="294" width="33" height="33" rx="5" fill="#d1a93d"/>
+<rect x="569" y="294" width="33" height="33" rx="5" fill="#d1a93d"/>
+<rect x="608" y="294" width="33" height="33" rx="5" fill="#d1a93d"/>
+<rect x="647" y="294" width="33" height="33" rx="5" fill="#d1a93d"/>
+<rect x="686" y="294" width="33" height="33" rx="5" fill="#d1a93d"/>
+<rect x="725" y="294" width="33" height="33" rx="5" fill="#d1a93d"/>
+<rect x="764" y="294" width="33" height="33" rx="5" fill="#d1a93d"/>
+<rect x="803" y="294" width="33" height="33" rx="5" fill="#d1a93d"/>
+<path d="M392 197h76m-20-17l21 17-21 17" fill="none" stroke="#d6b25e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>

@@ -1,110 +1,132 @@
 # Enshrouded Chest Sorter
 
-[Українською](README.uk.md)
+**English** · [Українська](README.uk.md)
 
-A small client mod for Enshrouded. The game's own Sort button starts to group
-items by what they are: ore next to ore, bars next to bars, cooked food apart
-from raw food. The groups and their order are a text file you can edit.
+[![CI](https://github.com/CodeNoob53/enshrouded-chest-sorter/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CodeNoob53/enshrouded-chest-sorter/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/CodeNoob53/enshrouded-chest-sorter?include_prereleases)](https://github.com/CodeNoob53/enshrouded-chest-sorter/releases)
+[![License](https://img.shields.io/github/license/CodeNoob53/enshrouded-chest-sorter)](LICENSE)
 
-> **Status: 0.x, early.** Runs in the game in a single-player world. Sorting
-> between chests is only a plan in the log so far. Back up your saves first.
+A mod for [Enshrouded](https://store.steampowered.com/app/1203620/Enshrouded/)
+that makes the game's own **Sort** button group items by what they are, and
+works out how to share them between all magic chests of your base.
 
-## Why
+![Three mixed chests become three chests with one kind of items each](docs/images/plan.svg)
 
-The game sorts by category, ammunition type, rarity and then the internal item
-number. Nearly all crafting materials share one category, so in a chest full of
-materials the order is effectively random.
+> [!IMPORTANT]
+> Sorting **inside** a chest works. Sorting **between** chests, shown above, is
+> a preview: the mod writes the plan to a log and moves nothing yet.
 
-## Install
+## Features
 
-1. Close the game and back up your saves (see below).
-2. Download the zip from [Releases](https://github.com/CodeNoob53/enshrouded-chest-sorter/releases).
-3. Get [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases)
-   (`Ultimate-ASI-Loader_x64.zip`) and put its `dinput8.dll` next to `enshrouded.exe`.
-4. Put the `plugins` folder from the mod next to `enshrouded.exe` too.
-5. Start the game, open a chest and press Sort.
+| | Status |
+| --- | --- |
+| Sort a chest or the backpack by groups: ore, bars, cooked food, potions… | works |
+| Plan for all magic chests of the base, without opening each of them | preview, log only |
+| Names of chests in the language you play in | preview, log only |
+| Your own groups, names, translations and balance in text files | works |
+| Really moving items and renaming chests | [planned](https://github.com/users/CodeNoob53/projects/2) |
 
-`chest-sorter.log` in the same folder says whether the mod is active.
-To uninstall, delete `chest-sorter.asi` from `plugins`. Version 0.1.0 was a
-`dinput8.dll` of its own: replace it with the loader and delete the old
-`chest-sorter.ini` next to the game.
+The game itself sorts by category, rarity and item number. Nearly all crafting
+materials share one category, so a chest full of them ends up in a random order.
 
-Saves are in `%USERPROFILE%\Saved Games\keen games\Enshrouded` (worlds) and
-`<Steam>\userdata\<id>\1203620\remote` (characters).
+## Installation
 
-## Configure
-
-Edit `chest-sorter.ini`. The order of the lines is the order in the chest, and
-the first matching line wins:
-
-```ini
-[groups]
-Ore   = Material_*_Ore_*, Material_*_Ore
-Metal = Material_*_Bar, Material_*_Bars
-```
-
-The file is read again on the next sort, so there is no need to restart.
-To list the internal item names of your copy of the game (Python 3.14+):
+1. Close the game and [back up your saves](#where-are-my-saves).
+2. Download `Ultimate-ASI-Loader_x64.zip` from
+   [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases)
+   and put its `dinput8.dll` next to `enshrouded.exe`.
+3. Download the mod from
+   [Releases](https://github.com/CodeNoob53/enshrouded-chest-sorter/releases)
+   and put its `plugins` folder there too.
 
 ```
-python tools/dump_items.py "<game folder>" items.csv
+Enshrouded\
+├─ enshrouded.exe
+├─ dinput8.dll             the loader
+└─ plugins\
+   ├─ chest-sorter.asi     the mod
+   ├─ chest-sorter.ini     groups and switches
+   └─ chest-names.csv      names and translations
 ```
 
-## Trial: sorting between magic chests
+**Update from 0.1.0:** that version was a `dinput8.dll` itself. Replace it with
+the loader and delete the old `chest-sorter.ini` next to the game.
 
-This is only in the development version, and **it does not move or rename
-anything yet**. Open a magic chest inside your base and press Sort. The chest
-is sorted as usual, and `chest-sorter.log` shows the plan for all magic chests
-of the base: every group gathered in one chest, the new name of each chest and
-what would go where.
+**Uninstall:** delete `chest-sorter.asi`.
 
-- A kind that fills a whole chest gets its own: `Maces` instead of `Weapons`,
-  `Twigs` instead of `Wood`. The kinds are listed under `[subgroups]`.
-- A group that needs several chests is divided by kinds: `Swords, Axes` here and
-  `Bows, Staves` there instead of three chests of `Weapons`.
-- If there are more groups than chests, groups of one category share a chest and
-  it is named after the category: `Supplies`, `Resources`. The categories are
-  listed under `[categories]`. A chest with groups that have nothing in common
-  gets no name.
-- A chest already named after a group (`Ore`, or `Ore, Metal`) keeps its name
-  while only that is in it. If cloth has to join the ore, it becomes `Resources`.
-  The names are listed in `chest-names.csv`.
-- Names come from the texts of the game, in the language you play in. A few
-  groups have no text in the game: they have English and Ukrainian names in
-  `chest-names.csv`. To translate them or to rename any group, add a column with
-  your language, for example `de` or `pt-BR`. It wins over the game's text. Save
-  the file as UTF-8.
-- Chests that do not accept deposits from the Quick Stack Station are left alone.
-- Switches in `chest-sorter.ini`: `rename_chests = 0` gives no names at all,
-  `rename_my_names = 0` never replaces a name a chest already has.
-- `[balance]` and `[affinity]` say which groups like to share a chest, for
-  example `Tools = Jewelry 80, Weapons 20`. No rebuild or restart needed.
-- `assign = 0` limits the plan to chests you named yourself.
-- `log_plan = 0` turns it off. If the game version is not recognised, it
-  turns itself off and ordinary sorting keeps working.
+## Usage
 
-## Good to know
+Open a chest and press **Sort**.
 
-- Only the order of stacks changes. Items, item ids and game files do not.
-- The backpack uses the same sort routine, so it is affected too.
-- Sorting probably runs on the host. On somebody else's server the mod may
-  have no effect.
-- If a game update changes the sort routine, the mod does not find it, writes
-  that to the log and stays inactive.
-- The mod is an ordinary ASI plugin, so it can share the loader with others. If
-  another mod already uses `dinput8.dll`, the loader works under other names too,
-  see its readme.
+If it is a magic chest near your flame altar, the plan for the whole base
+appears in `plugins\chest-sorter.log`:
+
+```
+Chests of this base: 3
+    #1031 "Supplies": 22 of 24 slots used, new name, now none, groups: [Raw food] [Potions] [Supplies]
+    #1129 "Ore": 23 of 24 slots used, groups: [Ore]
+    #1032 "my box": 3 of 24 slots used, name is not a group, left alone
+Would move: 1 stacks
+    25 x Material_T2_Ore_Copper: #1031 "Supplies" -> #1129 "Ore"
+Nothing was moved, this version only writes the log
+```
+
+## Settings
+
+Everything is in two text files. They are read again on every sort, so there is
+no need to restart the game.
+
+| I want to… | Where |
+| --- | --- |
+| change the groups or their order | `[groups]` in `chest-sorter.ini` |
+| keep the names I gave to chests | `rename_my_names = 0` |
+| decide which groups share a chest | `[affinity]` |
+| translate or rename a group | `chest-names.csv` |
+| turn the plan off | `log_plan = 0` |
+
+All options with examples: **[Configuration](docs/CONFIGURATION.md)**.
+
+## Questions
+
+### Can I lose items?
+
+The mod only changes the order in which the game puts items back into a chest.
+It does not touch items, their numbers or game files. It is still an early
+version, so keep a backup.
+
+### Where are my saves?
+
+| | Folder |
+| --- | --- |
+| Worlds | `%USERPROFILE%\Saved Games\keen games\Enshrouded` |
+| Characters | `<Steam>\userdata\<id>\1203620\remote` |
+
+### Does it work in multiplayer?
+
+Not tested. Sorting is done by the server, so on somebody else's server the mod
+most likely has no effect.
+
+### What happens after a game update?
+
+The mod looks for the functions it needs. If one has changed, that part turns
+itself off and says so in the log.
+
+### Does it work with other mods?
+
+It is an ordinary ASI plugin and shares the loader with others. If another mod
+already uses `dinput8.dll`, the loader also works under other names, see its
+readme.
 
 ## Compatibility
 
-| Mod   | Game revision | Steam build | Checked                            |
-| ----- | ------------- | ----------- | ---------------------------------- |
-| 0.2.0 | 1326332       | 27410447    | In the game, single-player, with Ultimate ASI Loader 10.1.4 |
-| 0.1.0 | 1326332       | 27410447    | Sort routine in the executable only |
+| Mod | Game revision | Steam build | Checked |
+| --- | --- | --- | --- |
+| 0.2.0 | 1326332 | 27410447 | in the game, single-player, Ultimate ASI Loader 10.1.4 |
+| 0.1.0 | 1326332 | 27410447 | tests on the executable only |
 
-## Build
+## Development
 
-Visual Studio 2022 with the C++ workload and CMake 3.21+:
+Needs Visual Studio 2022 with the C++ workload and CMake 3.21 or newer.
 
 ```
 cmake -B build -A x64
@@ -112,14 +134,19 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-To also test against your game, which is mapped but not started:
+The tests can also use your copy of the game. It is mapped into memory, not
+started:
 
 ```
 build\Release\sorter_tests.exe config\chest-sorter.ini "<game folder>\enshrouded.exe"
 ```
 
-How it works: [docs/INTERNALS.md](docs/INTERNALS.md).
-Versions and releases: [docs/RELEASING.md](docs/RELEASING.md).
+| Document | About |
+| --- | --- |
+| [Configuration](docs/CONFIGURATION.md) | all options |
+| [Internals](docs/INTERNALS.md) | how the game sorts and where the mod steps in |
+| [Releasing](docs/RELEASING.md) | versions and releases |
+| [Changelog](CHANGELOG.md) | what has changed |
 
 ## License
 

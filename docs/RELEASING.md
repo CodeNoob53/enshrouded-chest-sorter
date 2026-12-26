@@ -1,5 +1,9 @@
 # Versions and releases
 
+[Back to the readme](../README.md)
+
+## Versions
+
 - Versions follow [Semantic Versioning](https://semver.org). Until 1.0 the
   releases are marked as pre-releases.
   - **patch**: fixes, updated rules, support for a new game build

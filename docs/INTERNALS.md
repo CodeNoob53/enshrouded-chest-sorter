@@ -1,6 +1,30 @@
-# How it works
+# Internals
 
-Addresses are for game revision 1326332, image base `0x140000000`.
+[Back to the readme](../README.md)
+
+How the game sorts and where the mod steps in.
+
+- [The game](#the-game)
+- [The mod](#the-mod)
+- [Magic chests of a base](#magic-chests-of-a-base)
+- [Texts of the game](#texts-of-the-game)
+- [Source files](#source-files)
+- [After a game update](#after-a-game-update)
+
+> [!NOTE]
+> Addresses are for game revision 1326332, image base `0x140000000`. The mod does
+> not use them: it finds every function by its code.
+
+```mermaid
+flowchart LR
+    press([Sort is pressed]) --> game[sortInventory of the game]
+    game --> order[Mod: order the stacks by groups]
+    order --> game
+    game --> magic{Magic chest of a base?}
+    magic -- no --> done([Done])
+    magic -- yes --> read[Mod: read all magic chests]
+    read --> plan[Mod: plan] --> log[(chest-sorter.log)]
+```
 
 ## The game
 
@@ -88,9 +112,23 @@ The game keeps its texts in a `LocaPool`, created once at `0x141245420`. The mod
 redirects the only call (`0x14085970D`) to remember the pool. `0x141245FE0`
 finds a text by id: in the current language (`+0xE0`), then in English (`+0x90`),
 then in the drafts of the developers (`+0x40`). `0x141245B60` looks similar but
-reads only the drafts. The language (`keen::LanguageId`) is at `+0xD8`. An id is the FNV-1a hash of the GUID of the
-text, so it does not depend on the game version. The ids in `chest-names.csv`
-mostly belong to categories of the crafting menu and to item names.
+reads only the drafts. The language (`keen::LanguageId`) is at `+0xD8`.
+
+An id is the FNV-1a hash of the GUID of the text, so it does not depend on the
+game version. The ids in `chest-names.csv` mostly belong to categories of the
+crafting menu and to item names.
+
+## Source files
+
+| File | What it does |
+| --- | --- |
+| `plugin.cpp` | entry point, log, hooks |
+| `rules.*`, `ini.h` | groups, subgroups, categories |
+| `sorter.*` | order of stacks inside a chest |
+| `hook.*`, `scan.*` | finds and redirects functions of the game |
+| `base_chests.*` | reads the magic chests of a base |
+| `game_text.*`, `chest_names.*` | names of chests |
+| `balance.*`, `plan.*` | who shares a chest, what goes where |
 
 ## After a game update
 
