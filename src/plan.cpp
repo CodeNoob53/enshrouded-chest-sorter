@@ -178,7 +178,7 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
     std::vector<const Chest*> taking_part;
     std::vector<size_t> open;  // chests that need groups
     std::vector<char> named(rules.total());
-    uint32_t full_chest = UINT32_MAX;
+    std::vector<uint32_t> sizes;
     for (size_t i = 0; i < chests.size(); ++i) {
         if (!chests[i].accepts_deposits || chests[i].slots == 0) continue;
         if (chests[i].groups.empty()) {
@@ -186,9 +186,12 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
             open.push_back(i);
         }
         for (const auto group : chests[i].groups) named[group] = 1;
-        full_chest = std::min(full_chest, chests[i].slots);
+        sizes.push_back(chests[i].slots);
         taking_part.push_back(&chests[i]);
     }
+    // The usual size: one small chest must not make the mod divide everything finer.
+    std::sort(sizes.begin(), sizes.end());
+    const uint32_t full_chest = sizes.empty() ? 1 : sizes[sizes.size() / 2];
     // Subgroups ask only for chests they fill, the rest goes with the group.
     auto demand = count_slots(taking_part, rules.total());
     std::vector<char> separate(rules.total(), 1);
@@ -328,7 +331,12 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
         size_t best = chests.size();
         for (const auto i : open) {
             if (!chests[i].groups.empty() || room[i] == 0) continue;
-            if (best == chests.size() || content[i][group] > content[best][group]) best = i;
+            // As much of the group as possible, then as few moves as possible,
+            // then the smallest chest that will do.
+            const auto rank = [&](size_t c) {
+                return std::tuple(std::min(room[c], demand[group]), content[c][group], ~room[c]);
+            };
+            if (best == chests.size() || rank(i) > rank(best)) best = i;
         }
         if (best == chests.size()) break;
         take(best, group);
