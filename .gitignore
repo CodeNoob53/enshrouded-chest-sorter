@@ -5,3 +5,4 @@ __pycache__/
 *.kfc
 *.kfc_resources
 /items*.csv
+*.snapshot

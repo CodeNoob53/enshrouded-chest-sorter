@@ -144,6 +144,8 @@ void test_default_config(const Rules& rules) {
     CHECK(group("Surprise_Enemy_SkeletonSkull", kConsumables) == "Consumables");
     CHECK(group("Consumable_Toy_Grenade_Snowball_T5", kWeapons) == "Consumables");
     CHECK(group("Material_T1_Bones", kMaterials) == "Animal parts");
+    CHECK(group("Build_TerrainMaterial_T6_Wetlands_Gold_Coins", kMaterials) == "Currency");
+    CHECK(group("Build_TerrainMaterial_T1_Stone", kMaterials) == "Terrain");
     CHECK(group("Material_T1_Stone_Flint", kMaterials) == "Terrain");
     CHECK(group("Consumable_Necromancer_Grenade_T2", kWeapons) == "Throwables");
     CHECK(group("Prop_Decoration_Boss_Trophy_Fell_Heavy_02_bronze", 6) == "Furniture");
@@ -301,6 +303,7 @@ void test_assign_groups(const Rules& rules, const std::string& ini, const std::s
     CHECK(chests[0].suggested_name.starts_with("Руда") && chests[1].suggested_name.starts_with("Дерево"));
     CHECK(chests[2].groups.front() == metal && chests[3].groups.empty());
     const auto shipped = read_chest_options(ini), none = read_chest_options("");
+    CHECK(shipped.snapshot && !none.snapshot);
     CHECK(shipped.assign && shipped.rename_chests && shipped.rename_my_names);
     CHECK(none.assign && none.rename_chests && none.rename_my_names);
     const auto off = read_chest_options("[chests]\nassign = 0\nrename_chests = 0;x\nrename_my_names=0\n");
@@ -709,6 +712,31 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         }
     };
     const auto empty = [](uint32_t id) { return Chest{id, "", {}, {}, true, 24, {}}; };
+    // All four groups fit, but the two largest should share a chest.
+    std::vector<Chest> pairs = {empty(1), empty(2)};
+    add(pairs[0], "Ore", 10);
+    add(pairs[0], "Wood", 4);
+    add(pairs[1], "Metal", 9);
+    add(pairs[1], "Crafting materials", 3);
+    const auto paired = plan_base(pairs, rules, names, {}, balance);
+    CHECK(paired.no_space.empty());
+    const std::set<std::string> labels{pairs[0].suggested_name, pairs[1].suggested_name};
+    CHECK((labels == std::set<std::string>{"Ore, Metal", "Wood, Crafting materials"}));
+    for (const auto& chest : pairs) CHECK(names.groups_in(chest.suggested_name).size() == 2);
+
+    auto separate = pairs;
+    for (auto& chest : separate) {
+        chest.groups.clear();
+        chest.assigned = false;
+        chest.suggested_name.clear();
+        chest.slots = 14;
+    }
+    const auto constrained = plan_base(separate, rules, names, {}, balance);
+    CHECK(constrained.no_space.empty());
+    CHECK(separate[0].suggested_name != "Ore, Metal" && separate[1].suggested_name != "Ore, Metal");
+    CHECK(balance.pair_categories.contains(rules.category(names.groups_in("Ore").at(0))));
+    CHECK(Balance::parse("[balance]\npair_categories = Missing\n", rules).pair_categories.empty());
+
     // One chest: a common category gives the name, otherwise there is none.
     std::vector<Chest> one = {empty(1)};
     add(one[0], "Cloth", 5);
@@ -1339,6 +1367,13 @@ int main(int argc, char** argv) {
         classify(rules, argv[3]);
         return 0;
     }
+    RawChest saved;
+    saved.id = 42;
+    saved.name = "Box \"1\"";
+    saved.cells.resize(8);
+    saved.cells[2].stack = {501, 0, 12, 0, nullptr};
+    saved.cells[6].stack = {502, 91, 1, 0, nullptr};
+    CHECK(bench_snapshot({saved}) == "chest-sorter-v1 1\n42 8 0 \"Box \\\"1\\\"\"\n2 501 12 0\n6 502 1 1\nend\n");
     test_wildcards();
     test_tier();
     test_parse();
