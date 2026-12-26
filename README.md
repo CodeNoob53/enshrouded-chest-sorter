@@ -139,7 +139,7 @@ itself off and says so in the log.
 
 | Mod | Game revision | Steam build | Checked |
 | --- | --- | --- | --- |
-| 0.2.0 | 1326332 | 27410447 | in the game, single-player, Ultimate ASI Loader 10.1.4 |
+| 0.2.0 and newer | 1326332 | 27410447 | in the game, single-player, Ultimate ASI Loader 10.1.4 |
 | 0.1.0 | 1326332 | 27410447 | tests on the executable only |
 
 ## Development
