@@ -17,6 +17,7 @@ static_assert(sizeof(ItemStack) == 24);
 
 // Offsets inside keen::ItemInfo.
 namespace item_info {
+inline constexpr size_t kItemId = 0x00;
 inline constexpr size_t kRarity = 0x17;
 inline constexpr size_t kCategory = 0xCC;
 inline constexpr size_t kAmmunitionType = 0xCD;

@@ -39,7 +39,7 @@ configure_file(src/version.h.in generated/version.h @ONLY)
 
 add_library(sorter STATIC
   src/rules.cpp src/sorter.cpp src/hook.cpp src/scan.cpp src/chest_names.cpp src/plan.cpp src/base_chests.cpp
-  src/game_text.cpp src/balance.cpp)
+  src/game_text.cpp src/balance.cpp src/transfer.cpp)
 target_include_directories(sorter PUBLIC src ${CMAKE_BINARY_DIR}/generated)
 
 add_library(plugin MODULE src/plugin.cpp src/version.rc)

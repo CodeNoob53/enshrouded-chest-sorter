@@ -88,8 +88,7 @@ public:
     Reader(const GameApi& api, void* ecs, const uint8_t* action) : api_(api), ecs_(ecs), action_(action) {}
 
     void* parameter(size_t offset) const {
-        void* value = nullptr;
-        return read(action_, offset, value) ? value : nullptr;
+        return read_parameter(action_, offset);
     }
 
     void* entity(uint32_t id) const {
@@ -196,12 +195,15 @@ public:
             InventoryPage page;
             if (setup.categories[i] != kGenericSlots) continue;
             if (!component(entity(setup.links[i]), param::kInventory, page)) continue;
-            chest.slots += static_cast<uint32_t>(std::size(page.slots));
-            for (const auto& slot : page.slots) {
-                if (slot.item_id == 0 || slot.amount == 0) continue;
+            for (uint32_t index = 0; index < std::size(page.slots); ++index) {
+                const auto& slot = page.slots[index];
+                if (slot.item_id == 0 || slot.amount == 0) {
+                    chest.cells.push_back({setup.links[i], index, {}});
+                    continue;
+                }
                 const uint8_t* info = nullptr;
                 if (!call(info, api_.item_info, slot.item_id, items)) info = nullptr;
-                chest.stacks.push_back({slot.item_id, slot.instance_id, slot.amount, 0, info});
+                chest.cells.push_back({setup.links[i], index, {slot.item_id, slot.instance_id, slot.amount, 0, info}});
             }
         }
     }
@@ -325,7 +327,17 @@ BaseSnapshot read_base(const GameApi& api, void* ecs, const uint8_t* action) {
     return snapshot;
 }
 
+void* read_parameter(const uint8_t* action, size_t offset) {
+    void* value = nullptr;
+    return read(action, offset, value) ? value : nullptr;
+}
+
 uint32_t max_stack(const uint8_t* info) {
     uint16_t value = 0;
     return read(info, kInfoMaxStack, value) && value ? value : 1;
+}
+
+bool describes(const uint8_t* info, uint32_t item_id) {
+    uint32_t id = 0;
+    return read(info, item_info::kItemId, id) && id == item_id;
 }

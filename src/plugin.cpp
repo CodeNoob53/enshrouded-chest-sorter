@@ -16,6 +16,7 @@
 #include "hook.h"
 #include "plan.h"
 #include "sorter.h"
+#include "transfer.h"
 #include "version.h"
 
 namespace {
@@ -31,6 +32,8 @@ GameText g_game_text;
 ChestOptions g_options;
 Balance g_balance;
 GameApi g_game{};
+TransferApi g_transfer{};
+bool g_can_transfer = false;
 
 std::string now() {
     SYSTEMTIME t;
@@ -96,6 +99,33 @@ std::string read_names_csv() {
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
+// Lets the game do the whole plan and take it back, then looks at every slot.
+void rehearse_plan(void* ecs, const uint8_t* action, const std::vector<RawChest>& before, const Plan& plan) {
+    if (!g_can_transfer) {
+        log("Rehearsal: not possible, see the messages above");
+        return;
+    }
+    if (plan.moves.empty()) {
+        log("Rehearsal: there is nothing to move");
+        return;
+    }
+    const auto steps = make_steps(before, plan);
+    const auto rehearsal = rehearse(g_transfer, ecs, action, steps);
+    const auto after = read_base(g_game, ecs, action);
+    const auto difference = after.problem.empty() ? find_difference(before, after.chests) : after.problem;
+    log(rehearsal.problem.empty() ? "Rehearsal: " + std::to_string(steps.takes.size()) + " stacks were taken and put into " +
+                                        std::to_string(steps.puts.size()) + " slots, then everything was taken back"
+                                  : "Rehearsal: " + rehearsal.problem + ". Everything was taken back");
+    size_t slots = 0;
+    for (const auto& chest : before) slots += chest.cells.size();
+    log(difference.empty() ? "Checked: all " + std::to_string(slots) + " slots are as before"
+                           : "WARNING: something is different after the rehearsal: " + difference);
+    if (rehearsal.must_stop || !difference.empty()) {
+        g_can_transfer = false;
+        log("WARNING: moving is off until the game is started again. Restore your saves if an item is missing");
+    }
+}
+
 // Writes to the log what distributing items between chests would do.
 void log_plan(void* ecs, const uint8_t* action) {
     const auto snapshot = read_base(g_game, ecs, action);
@@ -121,19 +151,24 @@ void log_plan(void* ecs, const uint8_t* action) {
     std::vector<Chest> chests;
     for (const auto& raw : snapshot.chests) {
         if (!raw.name_problem.empty()) log("Chest #" + std::to_string(raw.id) + ": " + raw.name_problem);
-        Chest chest{raw.id, raw.name, names.groups_in(raw.name), {}, raw.accepts_deposits, raw.slots, {}};
-        for (const auto& stack : raw.stacks) {
+        Chest chest{raw.id, raw.name, names.groups_in(raw.name), {}, raw.accepts_deposits,
+                    static_cast<uint32_t>(raw.cells.size()), {}};
+        for (uint32_t slot = 0; slot < raw.cells.size(); ++slot) {
+            const auto& stack = raw.cells[slot].stack;
+            if (stack.item_id == 0) continue;
             const auto name = debug_name(stack.info);
             const auto category = stack.info ? stack.info[item_info::kCategory] : uint8_t{0xFF};
             // An item without a readable name must not land in "Everything else".
             const auto group = name.empty() ? kNoGroup : g_rules.place(name, category).group;
             chest.stacks.push_back({stack.item_id, stack.instance_id, stack.amount, max_stack(stack.info), group,
-                                    std::string(name), g_rules.subgroup(name, category, group), g_rules.category(group)});
+                                    std::string(name), g_rules.subgroup(name, category, group), g_rules.category(group), slot});
         }
         chests.push_back(std::move(chest));
     }
     if (g_options.assign) assign_groups(chests, g_rules, names, g_options, g_balance);
-    log(describe(chests, plan_distribution(chests), g_rules));
+    const auto plan = plan_distribution(chests);
+    log(describe(chests, plan, g_rules));
+    if (g_options.rehearse) rehearse_plan(ecs, action, snapshot.chests, plan);
 }
 
 void sort_inventory_replacement(void* ecs, void* action) noexcept {
@@ -157,6 +192,9 @@ void install_chest_log(uint8_t* module, uint8_t* sort_routine) {
                       reinterpret_cast<const void*>(&sort_inventory_replacement))
             ? "Chest log is ready, nothing will be moved between chests"
             : "Chest log is off, could not patch memory");
+    const auto unknown = find_transfer_api(module, g_transfer);
+    g_can_transfer = unknown.empty();
+    if (!g_can_transfer) log("Moving is off, not recognised in this game version: " + unknown);
 }
 
 void install(HMODULE self) {

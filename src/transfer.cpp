@@ -1,0 +1,230 @@
+#include "transfer.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <cstring>
+#include <memory>
+
+#include "scan.h"
+
+namespace {
+
+constexpr size_t kTransactionSize = 0x8000;  // the game uses about 71B0h
+// The game keeps this many steps without asking for more memory.
+constexpr size_t kMaxSteps = 500;
+constexpr int kTakeAll = 0;
+
+// Where sortInventory gets the parameters of its transaction from: offset in
+// the parameters, offset in the action context.
+constexpr struct {
+    size_t to, from;
+} kParameters[] = {{0x10, 0xD8},  {0x18, 0xA8},  {0x28, 0x160}, {0x30, 0x148},
+                   {0x38, 0x190}, {0x40, 0x168}, {0x48, 0x178}, {0x58, 0x158}};
+constexpr size_t kParametersSize = 0xF0;
+constexpr size_t kParameterEcs = 0x08;
+
+struct Taken {
+    uint8_t error;
+    uint8_t padding[7];
+    uint32_t item_id, instance_id, amount;
+    uint8_t is_all;
+    uint8_t padding2[3];
+};
+static_assert(sizeof(Taken) == 0x18);
+
+struct Put {
+    uint8_t error;
+    uint8_t padding[7];
+    uint32_t rest;
+    uint8_t padding2[20];
+};
+
+uint64_t slot_of(const Step& step) { return step.inventory | static_cast<uint64_t>(step.index) << 32; }
+
+enum class Result { kDone, kTakeFailed, kPutFailed, kCrashed };
+
+struct Outcome {
+    Result result;
+    size_t step;
+    uint32_t error;
+};
+
+// __try cannot live next to C++ objects, so these two take plain memory.
+Outcome run(const TransferApi& api, void* transaction, const void* parameters, const Step* takes, size_t take_count,
+            const Step* puts, size_t put_count) noexcept {
+    volatile size_t step = 0;
+    __try {
+        api.construct(transaction);
+        api.begin(transaction, parameters);
+        for (; step < take_count; ++step) {
+            const Step& wanted = takes[step];
+            Taken taken{};
+            api.take(&taken, transaction, slot_of(wanted), kTakeAll, 1);
+            if (taken.error || taken.item_id != wanted.item_id || taken.instance_id != wanted.instance_id ||
+                taken.amount != wanted.amount) {
+                return {Result::kTakeFailed, step, taken.error};
+            }
+        }
+        for (step = 0; step < put_count; ++step) {
+            const Step& wanted = puts[step];
+            Put put{};
+            api.put(&put, transaction, slot_of(wanted), wanted.info, wanted.instance_id, wanted.amount);
+            if (put.error || put.rest) return {Result::kPutFailed, step, put.error};
+        }
+        return {Result::kDone, 0, 0};
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return {Result::kCrashed, step, 0};
+    }
+}
+
+bool take_back(const TransferApi& api, void* transaction) noexcept {
+    __try {
+        api.discard(transaction);
+        api.destroy(transaction);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+template <class Function>
+void assign(Function& function, uint8_t* address) {
+    function = reinterpret_cast<Function>(address);
+}
+
+constexpr std::string_view kConstruct =
+    "33 D2 48 8D 81 18 01 00 00 88 91 8C 00 00 00 88 91 B0 00 00 00 48 89 91 E0 00 00 00 48 89 11 48 89 51 08 48 "
+    "89 51 10 48 89 51 18 48 89 51 20 48 89 51 28 48 89 51 30 48 89 51 38 48 89 51 40 48 89 51 48 48 89 51 50 48 "
+    "89 51 58 48 89 51 60 48 89 51 68 48 89 51 70 48 89 51 78 48 89 91 90 00 00 00";
+constexpr std::string_view kDestroy =
+    "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B F9 45 33 C0 48 81 C1 40 71 00 00 33 D2 E8 ?? ?? ?? ?? 33 "
+    "F6 48 8D 8F 18 69 00 00 45 33 C0 48 89 B7 60 71 00 00 33 D2 48 89 B7 58 71 00 00 E8 ?? ?? ?? ?? 45 33 C0 48 "
+    "89 B7 38 69 00 00 33 D2 48 89 B7 30 69 00 00 48 8D 8F F0 00 00 00 E8 ?? ?? ?? ??";
+constexpr std::string_view kBegin =
+    "C6 81 A8 71 00 00 00 48 8B 42 08 48 89 01 48 8B 42 10 48 89 41 08 48 8B 42 28 48 89 41 18 48 8B 42 18 48 89 "
+    "41 10 48 8B 42 20 48 89 41 78 48 8B 42 30 48 89 41 20 48 8B 42 38 48 89 81 E8 00 00 00 0F B6 02 88 81 B0 00 "
+    "00 00 0F B6 42 01 88 81 B1 00 00 00 48 8B 42 40 48 89 41 28 48 8B 42 48";
+constexpr std::string_view kTake =
+    "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 50 48 8B F9 41 8B F1 48 8D 4C 24 40 49 8B D8 48 8B "
+    "EA E8 ?? ?? ?? ?? 0F B6 44 24 40 84 C0 74 15 0F 57 C0 0F 11 47 08 C7 47 04 00 00 00 00 88 07 E9 ?? ?? ?? ?? "
+    "48 8B 55 08 4C 89 74 24 60 4C 8B 74 24 48 49 8B CE";
+constexpr std::string_view kPut =
+    "40 53 48 83 EC 30 8B 44 24 68 48 8B D9 89 44 24 28 8B 44 24 60 89 44 24 20 E8 ?? ?? ?? ?? 48 8B C3 48 83 C4 "
+    "30 5B C3";
+constexpr std::string_view kDiscard =
+    "4C 8B DC 55 56 41 55 41 56 41 57 49 8D 6B A1 48 81 EC C0 00 00 00 48 8B 81 F8 00 00 00 4C 8D 71 08 33 F6 4C "
+    "8B F9 44 8B EE 48 85 C0 0F 84 ?? ?? ?? ?? 49 89 5B D0 48 8D 1D ?? ?? ?? ?? 49 89 7B C8 4D 89 63 C0 66 66 66 "
+    "0F 1F 84 00 00 00 00 00 49 8B 16 49 2B C5 48 FF C8 4C 6B E0 34 4D 03 A7 F0 00 00 00";
+
+}  // namespace
+
+std::string find_transfer_api(uint8_t* module, TransferApi& api) {
+    std::string missing;
+    const auto find = [&](const char* name, std::string_view pattern) -> uint8_t* {
+        const auto found = find_pattern(module, pattern);
+        if (found.size() == 1) return found.front();
+        missing += (missing.empty() ? "" : ", ") + std::string(name) + " (" + std::to_string(found.size()) + ")";
+        return nullptr;
+    };
+    api = {};
+    assign(api.construct, find("transaction", kConstruct));
+    assign(api.destroy, find("transaction end", kDestroy));
+    assign(api.begin, find("transaction begin", kBegin));
+    assign(api.take, find("take", kTake));
+    assign(api.put, find("put", kPut));
+    assign(api.discard, find("discard", kDiscard));
+    return missing;
+}
+
+Steps make_steps(const std::vector<RawChest>& chests, const Plan& plan) {
+    Steps steps;
+    // What the slots hold while the steps are done: first everything that moves
+    // is taken out, then it is put in, so two full chests can swap.
+    std::vector<std::vector<ItemStack>> slots;
+    for (const auto& chest : chests) {
+        slots.emplace_back();
+        for (const auto& cell : chest.cells) slots.back().push_back(cell.stack);
+    }
+    const auto step_for = [&](size_t chest, size_t slot, const ItemStack& stack, uint32_t amount) {
+        const auto& cell = chests[chest].cells[slot];
+        return Step{cell.inventory, cell.index, stack.item_id, stack.instance_id, amount, stack.info};
+    };
+    std::vector<ItemStack> moving;
+    for (const auto& move : plan.moves) {
+        const bool known = move.from < slots.size() && move.to < slots.size() && move.stack.slot < slots[move.from].size();
+        auto* const stack = known ? &slots[move.from][move.stack.slot] : nullptr;
+        if (!stack || stack->item_id != move.stack.item_id || stack->instance_id != move.stack.instance_id ||
+            stack->amount != move.stack.amount || !describes(stack->info, stack->item_id)) {
+            return {"the plan does not fit the chests", {}, {}};
+        }
+        steps.takes.push_back(step_for(move.from, move.stack.slot, *stack, stack->amount));
+        moving.push_back(*stack);
+        *stack = {};
+    }
+    for (size_t m = 0; m < moving.size(); ++m) {
+        auto stack = moving[m];
+        const auto to = plan.moves[m].to;
+        const auto most = max_stack(stack.info);
+        const auto put = [&](size_t slot, uint32_t amount) {
+            steps.puts.push_back(step_for(to, slot, stack, amount));
+            slots[to][slot] = {stack.item_id, stack.instance_id, slots[to][slot].amount + amount, 0, stack.info};
+            stack.amount -= amount;
+        };
+        for (size_t s = 0; s < slots[to].size() && stack.amount && !stack.instance_id; ++s) {
+            const auto& slot = slots[to][s];
+            if (slot.item_id != stack.item_id || slot.instance_id || slot.amount >= most) continue;
+            put(s, std::min(stack.amount, most - slot.amount));
+        }
+        for (size_t s = 0; s < slots[to].size() && stack.amount; ++s) {
+            if (slots[to][s].item_id == 0) put(s, stack.amount);
+        }
+        if (stack.amount) return {"there is no room for a stack of the plan", {}, {}};
+    }
+    if (steps.takes.size() + steps.puts.size() > kMaxSteps) return {"the plan is too long", {}, {}};
+    return steps;
+}
+
+Rehearsal rehearse(const TransferApi& api, void* ecs, const uint8_t* action, const Steps& steps) {
+    if (!steps.problem.empty()) return {steps.problem, false};
+    alignas(16) uint8_t parameters[kParametersSize]{};
+    std::memcpy(parameters + kParameterEcs, &ecs, sizeof ecs);
+    for (const auto& [to, from] : kParameters) {
+        void* const value = read_parameter(action, from);
+        if (!value) return {"a parameter of the game is missing", false};
+        std::memcpy(parameters + to, &value, sizeof value);
+    }
+    struct alignas(16) Block {
+        uint8_t bytes[kTransactionSize];
+    };
+    const auto transaction = std::make_unique<Block>();
+    const auto outcome = run(api, transaction->bytes, parameters, steps.takes.data(), steps.takes.size(),
+                             steps.puts.data(), steps.puts.size());
+    if (!take_back(api, transaction->bytes)) return {"the game could not take the steps back", true};
+
+    const auto where = " step " + std::to_string(outcome.step + 1) + ", code " + std::to_string(outcome.error);
+    switch (outcome.result) {
+        case Result::kDone: return {};
+        case Result::kTakeFailed: return {"could not take a stack," + where, false};
+        case Result::kPutFailed: return {"could not put a stack," + where, false};
+        case Result::kCrashed: break;
+    }
+    return {"an error inside the game," + where, true};
+}
+
+std::string find_difference(const std::vector<RawChest>& before, const std::vector<RawChest>& after) {
+    if (before.size() != after.size()) return "the number of chests has changed";
+    for (const auto& chest : before) {
+        const auto same = std::find_if(after.begin(), after.end(), [&](const RawChest& c) { return c.id == chest.id; });
+        const auto name = "chest #" + std::to_string(chest.id);
+        if (same == after.end() || same->cells.size() != chest.cells.size()) return name + " has changed";
+        for (size_t s = 0; s < chest.cells.size(); ++s) {
+            const auto &a = chest.cells[s].stack, &b = same->cells[s].stack;
+            if (a.item_id == b.item_id && a.instance_id == b.instance_id && a.amount == b.amount) continue;
+            return name + ", slot " + std::to_string(s + 1) + ": item " + std::to_string(a.item_id) + " x " +
+                   std::to_string(a.amount) + " became item " + std::to_string(b.item_id) + " x " +
+                   std::to_string(b.amount);
+        }
+    }
+    return {};
+}

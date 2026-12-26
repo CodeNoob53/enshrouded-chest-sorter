@@ -52,6 +52,7 @@ class Items {
 public:
     ItemStack add(uint32_t id, const std::string& name, uint8_t category, uint32_t amount = 1, uint8_t rarity = 0) {
         auto info = std::make_unique<uint8_t[]>(0x1000);
+        std::memcpy(&info[item_info::kItemId], &id, sizeof id);
         info[item_info::kCategory] = category;
         info[item_info::kRarity] = rarity;
         const uint32_t blob[2] = {0x40, static_cast<uint32_t>(name.size())};
@@ -190,6 +191,7 @@ void test_chest_names(const Rules& rules, const std::string& ini, const std::str
     CHECK(ChestNames::build(table, small, "", [](uint32_t) { return ""; }).display_name(0) == "Ore");
     CHECK(ChestNames::build("", small, "de-DE", game).display_name(0) == "Ore");
 
+    CHECK(!read_chest_options(ini).rehearse && read_chest_options("[chests]\nmove_items = 1 ; x\n").rehearse);
     CHECK(read_chest_options(ini).log_plan && !read_chest_options("").log_plan);
     CHECK(!read_chest_options("[chests]\nlog_plan = 0 ; 1 - yes\n").log_plan);
     CHECK(read_chest_options("[chests]\nlog_plan = 1   ; 1 - yes, 0 - no\n").log_plan);
@@ -378,11 +380,13 @@ void test_real_lookups(uint8_t* module, uint8_t* sort_routine, const Rules& rule
     CHECK(base.chests.size() == 7);
     if (base.chests.size() == 7) {
         const auto& chest = base.chests;
-        CHECK(chest[0].id == 11 && chest[0].name == "Руда" && chest[0].slots == 8 && chest[0].accepts_deposits);
-        CHECK(chest[0].stacks.size() == 2 && chest[0].stacks[0].item_id == 501 && chest[0].stacks[0].amount == 30);
-        CHECK(debug_name(chest[0].stacks[0].info) == "Material_T2_Ore_Copper");
-        CHECK(max_stack(chest[0].stacks[0].info) == 250 && max_stack(nullptr) == 1);
-        CHECK(chest[1].slots == 24 && chest[1].stacks.size() == 9 && chest[1].stacks[8].instance_id == 77);
+        CHECK(chest[0].id == 11 && chest[0].name == "Руда" && chest[0].cells.size() == 8 && chest[0].accepts_deposits);
+        CHECK(chest[0].cells[0].stack.item_id == 501 && chest[0].cells[0].stack.amount == 30);
+        CHECK(chest[0].cells[1].stack.item_id == 0 && chest[0].cells[2].stack.item_id == 502);
+        CHECK(debug_name(chest[0].cells[0].stack.info) == "Material_T2_Ore_Copper");
+        CHECK(max_stack(chest[0].cells[0].stack.info) == 250 && max_stack(nullptr) == 1);
+        CHECK(chest[1].cells.size() == 24 && chest[1].cells[8].stack.instance_id == 77);
+        CHECK(chest[1].cells[8].inventory == 1201 && chest[1].cells[8].index == 0);
         CHECK(chest[2].name.empty());
         CHECK(!chest[3].accepts_deposits && !chest[4].accepts_deposits && chest[5].accepts_deposits);
     }
@@ -391,8 +395,10 @@ void test_real_lookups(uint8_t* module, uint8_t* sort_routine, const Rules& rule
     const auto names = ukrainian_names(rules, csv);
     std::vector<Chest> chests;
     for (const auto& raw : base.chests) {
-        Chest chest{raw.id, raw.name, names.groups_in(raw.name), {}, raw.accepts_deposits, raw.slots, {}};
-        for (const auto& s : raw.stacks) {
+        Chest chest{raw.id, raw.name, names.groups_in(raw.name), {}, raw.accepts_deposits, static_cast<uint32_t>(raw.cells.size()), {}};
+        for (const auto& cell : raw.cells) {
+            const auto& s = cell.stack;
+            if (s.item_id == 0) continue;
             const auto name = debug_name(s.info);
             chest.stacks.push_back({s.item_id, s.instance_id, s.amount, max_stack(s.info), rules.place(name, kMaterials).group, std::string(name)});
         }

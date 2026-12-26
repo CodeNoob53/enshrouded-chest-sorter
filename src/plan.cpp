@@ -159,7 +159,7 @@ bool exchange(std::vector<Chest>& chests, const std::vector<Move>& waiting, Pass
         auto& stacks = chests[move.from].stacks;
         stacks.erase(std::find_if(stacks.begin(), stacks.end(), [&](const ChestStack& s) {
             return s.item_id == move.stack.item_id && s.instance_id == move.stack.instance_id &&
-                   s.amount == move.stack.amount;
+                   s.amount == move.stack.amount && s.slot == move.stack.slot;
         }));
     }
     for (size_t k = 0; k < ring.size(); ++k) {
