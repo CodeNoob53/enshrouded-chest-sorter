@@ -69,7 +69,7 @@ the field, then a 32-bit length. It holds names like `Material_T4_Iron_Bar`.
    required, otherwise nothing is patched.
 3. The first 14 bytes of the routine become a jump to the replacement. The
    original is replaced completely, so no trampoline is needed.
-4. The replacement orders stacks by group, pattern, tier, name, id and amount.
+4. The replacement orders stacks by group, subgroup, pattern, tier, name, id and amount.
    Stacks of one item always stay adjacent because the game merges neighbours.
 
 If the rules are missing or sorting fails, the game's own order is used.
@@ -115,8 +115,8 @@ Items are moved by the inventory transactions of the game: construct, begin, tak
 put, then commit or discard, and destroy. All of them are found by signature. If one
 is missing, moving is off and the plan is still written.
 
-1. Incomplete stacks of one item in one chest are merged first, by letting the game
-   sort that chest: `sortInventory` gets a copy of its parameters with another target.
+1. Chests with several incomplete stacks of one item, or not in the order of the rules,
+   are sorted first by the game itself: `sortInventory` gets a copy of its parameters with another target.
 2. All stacks of a part of the plan are taken, then put, so two full chests can swap.
    If one step fails, the whole transaction is discarded.
 3. A transaction holds 500 steps. A longer plan is divided into parts. The moves are

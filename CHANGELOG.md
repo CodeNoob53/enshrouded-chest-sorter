@@ -13,6 +13,15 @@ project follows [Semantic Versioning](https://semver.org).
   tells every old and new name. `rename_my_names = 0` keeps the names you gave,
   `rename_chests = 0` changes none.
 
+### Changed
+
+- Kinds of a group lie together inside a chest: all maces, then all bows, whatever
+  their tiers are.
+- One press puts every magic chest of the base in order, not only the opened one and
+  those that got something. Needs `move_items = 1`.
+- A chest with several kinds of one group is named after the group, `Weapons` instead of
+  `Wands, Bows, Maces`.
+
 ## [0.3.0] - 2026-12-26
 
 Game revision 1326332 (Steam build 27410447). Moving was checked in a running

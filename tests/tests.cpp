@@ -148,6 +148,19 @@ void test_order(const Rules& rules) {
     for (size_t i = 0; i < stacks.size(); ++i) CHECK(stacks[i].item_id == ids[i]);
     CHECK(stacks[4].amount == 50 && stacks[5].amount == 3);
     sort_by_rules(stacks.data(), stacks.data(), rules);
+
+    // Kinds lie together inside of a group, whatever their tiers are.
+    stacks = {items.add(11, "Weapon_T5_1H_Mace_01", kWeapons), items.add(12, "Weapon_T1_2H_Bow_01", kWeapons),
+              items.add(13, "Weapon_T1_1H_Mace_01", kWeapons), items.add(14, "Weapon_T2_1H_Wand_01", kWeapons),
+              items.add(15, "Weapon_T4_2H_Bow_01", kWeapons),  items.add(16, "Weapon_T3_1H_Mace_01", kWeapons)};
+    CHECK(!is_sorted_by_rules(stacks, rules));
+    sort_by_rules(stacks.data(), stacks.data() + stacks.size(), rules);
+    CHECK(is_sorted_by_rules(stacks, rules));
+    const uint32_t by_kind[] = {13, 16, 11, 12, 15, 14};
+    for (size_t i = 0; i < stacks.size(); ++i) CHECK(stacks[i].item_id == by_kind[i]);
+    CHECK(is_sorted_by_rules({}, rules));
+    stacks[0].info = nullptr;
+    CHECK(is_sorted_by_rules(stacks, rules));
 }
 
 void test_unreadable_names(const Rules& rules) {
@@ -1078,10 +1091,10 @@ void test_real_transfer(uint8_t* module) {
     untidy.open(31);
     auto merged = read_base(r.game, untidy.ecs(), untidy.action()).chests;
     const auto unmerged = merged;
-    CHECK(merge_stacks(r.game, untidy.ecs(), untidy.action(), merged).empty());
+    CHECK(tidy_chests(r.game, untidy.ecs(), untidy.action(), merged, {}).empty());
     CHECK(merged[0].cells[1].stack.amount == 70 && merged[0].cells[2].stack.item_id == 0);
     CHECK(find_missing(unmerged, merged).empty() && merged[1].cells[1].stack.amount == 40);
-    CHECK(!merge_stacks(crashing_sort, untidy.ecs(), untidy.action(), merged = unmerged).empty());
+    CHECK(!tidy_chests(crashing_sort, untidy.ecs(), untidy.action(), merged = unmerged, {}).empty());
 
     // A plan for other chests is refused.
     auto wrong = plan;

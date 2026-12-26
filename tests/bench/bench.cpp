@@ -319,13 +319,19 @@ struct Bench {
                 return result;
             }
             if (press == 0) at_start = sums(before.chests);
-            if (const auto wrong = merge_stacks(game, world.ecs(), world.action(), before.chests); !wrong.empty()) problem(wrong);
+            if (const auto wrong = tidy_chests(game, world.ecs(), world.action(), before.chests, setup.rules); !wrong.empty()) problem(wrong);
             auto chests = make_chests(before.chests, setup.rules, names, text);
             const auto plan = plan_base(chests, setup.rules, names, setup.options, setup.balance);
             const auto done = distribute(game, api, world.ecs(), world.action(), before.chests, plan);
             const auto after = read_base(game, world.ecs(), world.action());
             if (!done.problem.empty()) problem(done.problem);
             if (sums(after.chests) != at_start) problem("items were lost or doubled");
+            for (const auto& chest : after.chests) {
+                std::vector<ItemStack> stacks;
+                for (const auto& cell : chest.cells)
+                    if (cell.stack.item_id) stacks.push_back(cell.stack);
+                if (!is_sorted_by_rules(stacks, setup.rules)) problem("a chest is not in order");
+            }
             if (press) {
                 result["again"] += static_cast<double>(done.moved.size());
                 continue;
