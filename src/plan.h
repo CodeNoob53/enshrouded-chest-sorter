@@ -29,6 +29,7 @@ struct Chest {
     bool accepts_deposits = false;
     uint32_t slots = 0;
     std::vector<ChestStack> stacks;
+    uint32_t only_item = 0;        // this one item fills the whole chest
     bool assigned = false;  // the groups were chosen by assign_groups
     bool spare = false;     // no group was left for it, so it only gives
 
@@ -47,7 +48,8 @@ struct Plan {
 };
 
 // Looks at all chests together, gathers every group in one chest and names the
-// chest after it. A subgroup that fills a whole chest gets a chest of its own,
+// chest after it. An item that fills a whole chest alone gets that chest, named
+// after the item. A subgroup that fills a whole chest gets a chest of its own,
 // what is left of it stays with the group. A group that needs several chests is
 // divided by subgroups. If there are more groups than chests, small groups share
 // one, if possible with groups of the same category. Such a chest is named after

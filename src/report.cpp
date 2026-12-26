@@ -64,6 +64,7 @@ std::string contents(const Chest& chest, const Words& words) {
 }
 
 std::string group_list(const Chest& chest, const ChestNames& names) {
+    if (chest.only_item && !chest.suggested_name.empty()) return chest.suggested_name;
     std::string text;
     for (const auto group : chest.groups) text += (text.empty() ? "" : ", ") + names.display_name(group);
     return text;

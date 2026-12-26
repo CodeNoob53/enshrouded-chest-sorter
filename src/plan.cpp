@@ -17,10 +17,11 @@ bool has(const std::vector<uint32_t>& groups, uint32_t group) {
 
 // How well a stack fits into a chest, less is better. Maces belong in the
 // chest for maces, then in the chest for weapons, then in the one for equipment.
-enum Fit { kExact, kGeneral, kCategory, kWrong };
+enum Fit { kItem, kExact, kGeneral, kCategory, kWrong };
 
 Fit fit(const Chest& chest, const ChestStack& stack) {
     if (!chest.takes_part()) return kWrong;
+    if (chest.only_item) return stack.item_id == chest.only_item && stack.instance_id == 0 ? kItem : kWrong;
     if (stack.subgroup != kNoGroup && has(chest.groups, stack.subgroup)) return kExact;
     if (stack.group != kNoGroup && has(chest.groups, stack.group)) {
         return stack.subgroup == kNoGroup ? kExact : kGeneral;
@@ -195,8 +196,9 @@ bool exchange(std::vector<Chest>& chests, const std::vector<Move>& waiting, Pass
 void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names,
                    const ChestOptions& options, const Balance& balance) {
     // A name says nothing about what a chest is for, unless the player protects it.
-    if (options.rename_my_names) {
-        for (auto& chest : chests) chest.groups.clear();
+    for (auto& chest : chests) {
+        chest.only_item = 0;
+        if (options.rename_my_names) chest.groups.clear();
     }
     std::vector<const Chest*> taking_part;
     std::vector<size_t> open;  // chests that need groups
@@ -217,6 +219,56 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
     const uint32_t full_chest = sizes.empty() ? 1 : sizes[sizes.size() / 2];
     // Subgroups ask only for chests they fill, the rest goes with the group.
     auto demand = count_slots(taking_part, rules.total());
+
+    // An item that fills a whole chest alone gets this chest for itself.
+    std::vector<size_t> for_items;
+    struct Supply {
+        uint64_t amount = 0;
+        uint32_t max_amount = 1, kind = kNoGroup;
+        std::string title;
+    };
+    std::map<uint32_t, Supply> supplies;
+    for (const auto* chest : taking_part) {
+        for (const auto& s : chest->stacks) {
+            const auto kind = s.subgroup != kNoGroup ? s.subgroup : s.group;
+            if (s.instance_id || kind >= rules.total()) continue;
+            auto& supply = supplies[s.item_id];
+            supply.amount += s.amount;
+            supply.max_amount = std::max(1u, s.max_amount);
+            supply.kind = kind;
+            supply.title = s.title;
+        }
+    }
+    for (const auto& [item, supply] : supplies) {
+        if (named[supply.kind] || named[rules.parent(supply.kind)]) continue;
+        auto slots = static_cast<uint32_t>((supply.amount + supply.max_amount - 1) / supply.max_amount);
+        for (;;) {
+            // The chest that holds most of it already, then the largest one.
+            const auto rank = [&, id = item](size_t c) {
+                const auto& stacks = chests[c].stacks;
+                return std::tuple(std::count_if(stacks.begin(), stacks.end(), [&](const ChestStack& s) { return s.item_id == id; }),
+                                  chests[c].slots);
+            };
+            auto best = open.end();
+            for (auto i = open.begin(); i != open.end(); ++i) {
+                if (chests[*i].slots <= slots && (best == open.end() || rank(*i) > rank(*best))) best = i;
+            }
+            if (best == open.end()) break;
+            auto& chest = chests[*best];
+            chest.only_item = item;
+            chest.groups = {supply.kind};
+            chest.assigned = true;
+            chest.spare = false;
+            chest.suggested_name = !options.rename_chests ? chest.name
+                                   : supply.title.empty() ? names.display_name(supply.kind)
+                                                          : supply.title;
+            slots -= chest.slots;
+            demand[supply.kind] -= std::min(demand[supply.kind], chest.slots);
+            for_items.push_back(*best);
+            open.erase(best);
+        }
+    }
+
     std::vector<char> separate(rules.total(), 1);
     std::vector<uint32_t> rests(rules.total());
     for (auto s = static_cast<uint32_t>(rules.size()); s < rules.subgroups_end(); ++s) {
@@ -228,6 +280,7 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
         rests[s] = rest;
     }
 
+    const auto has_item = [&](size_t i) { return std::find(for_items.begin(), for_items.end(), i) != for_items.end(); };
     std::vector<size_t> groups_by_name;
     for (const auto& chest : chests) groups_by_name.push_back(chest.groups.size());
 
@@ -246,6 +299,7 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
         for (auto s = static_cast<uint32_t>(rules.size()); s < rules.subgroups_end(); ++s) {
             if (!separate[s]) content[i][rules.parent(s)] += content[i][s];
         }
+        if (has_item(i)) room[i] = 0;
         if (!chests[i].takes_part()) continue;
         for (const auto group : chests[i].groups) give(i, group);
     }
@@ -418,6 +472,7 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
     }
 
     for (size_t i = 0; i < chests.size(); ++i) {
+        if (has_item(i)) continue;
         const bool is_open = std::find(open.begin(), open.end(), i) != open.end();
         if (!is_open && chests[i].groups.size() == groups_by_name[i]) continue;
         chests[i].spare = chests[i].groups.empty();

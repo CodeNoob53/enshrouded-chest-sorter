@@ -584,6 +584,29 @@ void test_subgroups(const Rules& rules, const std::string& csv) {
     }
     CHECK(places.size() == 8);
 
+    // An item that fills a whole chest gets it, the rest stays with the group.
+    const auto husbandry = rules.place("Food_T1_Goat_Bait", 13).group;
+    const auto food = [&](uint32_t id, const char* name, const char* title) {
+        return ChestStack{id, 0, 50, 50, husbandry, name, rules.subgroup(name, 13, husbandry), rules.category(husbandry), UINT32_MAX, title};
+    };
+    for (const size_t count : {23, 27}) {
+        std::vector<Chest> farm;
+        for (uint32_t c = 0; c < 3; ++c) farm.push_back({c + 1, "", {}, {}, true, 24, {}});
+        for (size_t i = 0; i < count; ++i) farm[i % 3].stacks.push_back(food(1, "Food_T1_Goat_Bait", "Goat bait"));
+        farm[0].stacks.push_back(food(2, "Food_T2_Dog_Bait", "Dog bait"));
+        const auto farm_plan = plan_base(farm, rules, names);
+        CHECK(farm_plan.no_space.empty());
+        const auto own = std::count_if(farm.begin(), farm.end(), [](const Chest& c) { return c.suggested_name == "Goat bait"; });
+        CHECK(own == (count >= 24 ? 1 : 0));
+        std::vector<size_t> baits(3), others(3);
+        for (size_t c = 0; c < 3; ++c) for (const auto& s : farm[c].stacks) ++(s.item_id == 1 ? baits : others)[c];
+        for (const auto& m : farm_plan.moves) {
+            auto& moved = m.stack.item_id == 1 ? baits : others;
+            --moved[m.from], ++moved[m.to];
+        }
+        for (size_t c = 0; c < 3; ++c) CHECK(farm[c].only_item == 0 || (baits[c] == 24 && others[c] == 0));
+    }
+
     // Two chests are enough, the third one is emptied.
     size_t spare = 0, left_in_spare = 0;
     for (size_t i = 0; i < chests.size(); ++i) {
