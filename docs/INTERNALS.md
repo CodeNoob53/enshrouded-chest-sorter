@@ -7,6 +7,7 @@ How the game sorts and where the mod steps in.
 - [The game](#the-game)
 - [The mod](#the-mod)
 - [Magic chests of a base](#magic-chests-of-a-base)
+- [Moving items](#moving-items)
 - [Texts of the game](#texts-of-the-game)
 - [Source files](#source-files)
 - [After a game update](#after-a-game-update)
@@ -23,7 +24,9 @@ flowchart LR
     game --> magic{Magic chest of a base?}
     magic -- no --> done([Done])
     magic -- yes --> read[Mod: read all magic chests]
-    read --> plan[Mod: plan] --> log[(chest-sorter.log)]
+    read --> plan[Mod: plan] --> on{move_items = 1?}
+    on -- no --> log[(chest-sorter.log)]
+    on -- yes --> move[Game: transactions of the mod] --> check[Mod: count everything again] --> log
 ```
 
 ## The game
@@ -73,8 +76,8 @@ If the rules are missing or sorting fails, the game's own order is used.
 
 ## Magic chests of a base
 
-The log of the plan is written after the game has finished `sortInventory`.
-The mod only reads memory and calls lookups that change nothing.
+The mod makes its plan after the game has finished `sortInventory`. Up to here it
+only reads memory and calls lookups that change nothing.
 
 1. The only `call sortInventory` (`0x14040A681`) goes to the mod through a jump
    placed in the dead code of the replaced sort routine. `sortInventory` itself
@@ -106,6 +109,25 @@ The mod only reads memory and calls lookups that change nothing.
 Every function is found by signature, and all of them must match, otherwise the
 log is off. Reads are guarded, so a wrong pointer ends in a message in the log.
 
+## Moving items
+
+Items are moved by the inventory transactions of the game: construct, begin, take,
+put, then commit or discard, and destroy. All of them are found by signature. If one
+is missing, moving is off and the plan is still written.
+
+1. Incomplete stacks of one item in one chest are merged first, by letting the game
+   sort that chest: `sortInventory` gets a copy of its parameters with another target.
+2. All stacks of a part of the plan are taken, then put, so two full chests can swap.
+   If one step fails, the whole transaction is discarded.
+3. A transaction holds 500 steps. A longer plan is divided into parts. The moves are
+   ordered so that each finds a free slot, and a ring of full chests stays in one part.
+4. After every transaction all chests are read again and compared with what they
+   should hold, slot by slot. Any difference switches moving off until the next start.
+5. The changed chests are sorted by the game, and every chest is counted once more.
+
+Weapons and other items with a state of their own keep it: the commit of the game
+updates where they are.
+
 ## Texts of the game
 
 The game keeps its texts in a `LocaPool`, created once at `0x141245420`. The mod
@@ -128,7 +150,9 @@ crafting menu and to item names.
 | `hook.*`, `scan.*` | finds and redirects functions of the game |
 | `base_chests.*` | reads the magic chests of a base |
 | `game_text.*`, `chest_names.*` | names of chests |
-| `balance.*`, `plan.*` | who shares a chest, what goes where |
+| `balance.*`, `plan.*`, `base_plan.*` | who shares a chest, what goes where |
+| `transfer.*` | moves the items and checks the result |
+| `report.*` | the plan as text for the log |
 
 ## After a game update
 

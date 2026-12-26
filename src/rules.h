@@ -19,7 +19,8 @@ public:
     // Parses [groups], [subgroups] and [categories]. The order of groups is the sort order.
     static Rules parse(std::string_view ini);
 
-    // The first matching pattern wins. Unmatched items go last.
+    // The first matching pattern wins, "!pattern" keeps items out of the group.
+    // Unmatched items go last.
     Placement place(std::string_view name, uint8_t category) const;
 
     // A narrower kind inside the group, like maces among weapons, or kNoGroup.

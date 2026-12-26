@@ -23,10 +23,11 @@ Section `[chests]`, `1` is yes and `0` is no.
 
 | Option | `1` | `0` |
 | --- | --- | --- |
-| `log_plan` | write the plan to the log | no plan, only ordinary sorting |
+| `log_plan` | write to the log what goes where | write only problems |
+| `move_items` | sorting any magic chest of the base moves the items between all of them | nothing is moved. This is the default |
 | `assign` | the mod decides what each chest is for | only chests named after a group take part |
 | `rename_chests` | the plan may give names to chests | it never does |
-| `rename_my_names` | it may also replace a name a chest already has | such a name stays |
+| `rename_my_names` | a chest with a name is a chest like any other | the name stays and says what the chest takes |
 
 With `rename_my_names = 0` a chest called `Ore` takes nothing but ore, and a
 chest with a name that is not a group is left alone.
@@ -48,6 +49,7 @@ Tools = @Tools, Key_*
 | `*` | any text |
 | `?` | any single character |
 | `@Name` | a category of the game, like `@Weapons` |
+| `!pattern` | keeps an item out of this line, written before the other patterns |
 
 Patterns use the internal names of items. To list them for your copy of the game
 (Python 3.14 or newer):
@@ -87,6 +89,7 @@ If there are more groups than chests, groups of one category share a chest.
 
 | In the chest | Name |
 | --- | --- |
+| one item that fills it alone | `Goat bait` |
 | one group | `Ore` |
 | one subgroup that fills it | `Staves` |
 | several kinds of one group | `Swords, Axes` |
@@ -114,8 +117,8 @@ Section `[balance]` has the general points.
 | `same_category` | 50 | the groups are of one category and `[affinity]` does not mention them |
 | `other_category` | 0 | the same, but the categories differ |
 | `shared_chest` | 30 | the chest is shared by several groups anyway |
+| `crowded` | 15 | taken away for every group the chest already holds. Not a limit |
 | `already_there` | 10 | the group already lies there |
-| `named_chest` | -40 | the chest already has the name of a group |
 
 ## Names and translations
 

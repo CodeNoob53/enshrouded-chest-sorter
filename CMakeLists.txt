@@ -39,7 +39,7 @@ configure_file(src/version.h.in generated/version.h @ONLY)
 
 add_library(sorter STATIC
   src/rules.cpp src/sorter.cpp src/hook.cpp src/scan.cpp src/chest_names.cpp src/plan.cpp src/base_chests.cpp
-  src/game_text.cpp src/balance.cpp)
+  src/game_text.cpp src/balance.cpp src/transfer.cpp src/report.cpp src/base_plan.cpp)
 target_include_directories(sorter PUBLIC src ${CMAKE_BINARY_DIR}/generated)
 
 add_library(plugin MODULE src/plugin.cpp src/version.rc)
@@ -49,6 +49,9 @@ set_target_properties(plugin PROPERTIES OUTPUT_NAME chest-sorter SUFFIX .asi)
 enable_testing()
 add_executable(sorter_tests tests/tests.cpp)
 target_link_libraries(sorter_tests PRIVATE sorter)
+add_executable(sorter_bench tests/bench/bench.cpp)
+target_include_directories(sorter_bench PRIVATE tests)
+target_link_libraries(sorter_bench PRIVATE sorter)
 add_test(NAME sorter_tests COMMAND sorter_tests ${CMAKE_SOURCE_DIR}/config/chest-sorter.ini)
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)

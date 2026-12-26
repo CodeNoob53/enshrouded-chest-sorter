@@ -91,7 +91,12 @@ Placement Rules::place(std::string_view name, uint8_t category) const {
     for (uint32_t g = 0; g < groups_.size(); ++g) {
         const auto& patterns = groups_[g].patterns;
         for (uint32_t p = 0; p < patterns.size(); ++p) {
-            if (matches(patterns[p], name, category)) return {g, p};
+            const std::string_view pattern = patterns[p];
+            if (pattern.starts_with('!')) {
+                if (matches(trim(pattern.substr(1)), name, category)) break;  // not for this group
+            } else if (matches(pattern, name, category)) {
+                return {g, p};
+            }
         }
     }
     return {kNoGroup, 0};

@@ -11,18 +11,22 @@
 #include <vector>
 
 #include "base_chests.h"
+#include "base_plan.h"
 #include "chest_names.h"
 #include "game_text.h"
 #include "hook.h"
 #include "plan.h"
+#include "report.h"
 #include "sorter.h"
+#include "transfer.h"
 #include "version.h"
 
 namespace {
 
 namespace fs = std::filesystem;
 
-std::mutex g_mutex;
+// Recursive: sorting a chest from inside of distribute comes back to sort_replacement.
+std::recursive_mutex g_mutex;
 fs::path g_directory;
 fs::file_time_type g_config_time{};
 Rules g_rules;
@@ -31,6 +35,8 @@ GameText g_game_text;
 ChestOptions g_options;
 Balance g_balance;
 GameApi g_game{};
+TransferApi g_transfer{};
+bool g_can_transfer = false;
 
 std::string now() {
     SYSTEMTIME t;
@@ -96,44 +102,84 @@ std::string read_names_csv() {
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
-// Writes to the log what distributing items between chests would do.
-void log_plan(void* ecs, const uint8_t* action) {
-    const auto snapshot = read_base(g_game, ecs, action);
+void stop_moving(const std::string& reason, bool ukrainian) {
+    g_can_transfer = false;
+    log((ukrainian ? "УВАГА: щось пішло не за планом, перенесення вимкнене до перезапуску гри. Перевірте ящики, і якщо "
+                     "чогось бракує, поверніть копію збереження. Причина: "
+                   : "WARNING: something has not gone as planned, moving is off until the game is started again. Look into "
+                     "the chests and restore your save if anything is missing. Reason: ") +
+        reason);
+}
+
+// Lets the game carry out the plan and tells the player what has happened.
+void move_items(void* ecs, const uint8_t* action, const std::vector<RawChest>& raw, const std::vector<Chest>& chests,
+                const Plan& plan, const ChestNames& names, bool ukrainian) {
+    const auto say = [&](const char* in_ukrainian, const char* in_english) {
+        return std::string(ukrainian ? in_ukrainian : in_english);
+    };
+    if (!g_can_transfer) {
+        log(say("Перенесення вимкнене, причина вище в журналі", "Moving is off, see the messages above"));
+        return;
+    }
+    const auto result = distribute(g_game, g_transfer, ecs, action, raw, plan);
+    if (g_options.log_plan && (plan.moves.empty() || !result.moved.empty())) {
+        log(report(chests, {result.moved, plan.no_space}, names, ukrainian, true));
+    }
+    if (result.must_stop) {
+        stop_moving(result.problem, ukrainian);
+    } else if (!result.problem.empty()) {
+        log((result.moved.empty() ? say("Не вийшло перенести, усе лишилося як було. Причина: ",
+                                        "Moving has not worked, everything is as before. Reason: ")
+                                  : say("Перенесено не все, решту можна перенести наступним сортуванням. Причина: ",
+                                        "Not everything was moved, sort again for the rest. Reason: ")) +
+            result.problem);
+    } else if (g_options.log_plan && !result.moved.empty()) {
+        log(say("Перевірено: у ящиках усе, що має бути, нічого не зникло.",
+                "Checked: the chests hold what they should, nothing is missing."));
+    }
+}
+
+// Works out what belongs where in the chests of the base, moves it if the player
+// wants this, and writes it to the log.
+void distribute_items(void* ecs, const uint8_t* action) {
+    auto snapshot = read_base(g_game, ecs, action);
+    const auto language = g_game_text.language();
+    const bool ukrainian = language == "uk-UA";
     if (!snapshot.problem.empty()) {
-        log("Chests: " + snapshot.problem);
+        log(now() + " Chests: " + snapshot.problem);
         return;
     }
     if (!snapshot.opened_is_in_base) {
-        for (const auto& raw : snapshot.chests) {
-            log(now() + " Sorted a backpack or an ordinary chest #" + std::to_string(raw.id) + ", name: " +
-                (!raw.name.empty()           ? "\"" + raw.name + "\""
-                 : raw.name_problem.empty() ? "none"
-                                            : raw.name_problem) +
-                ". Open a magic chest to see the plan");
+        if (g_options.log_plan) {
+            log(now() + (ukrainian ? " Посортовано рюкзак або звичайний ящик, інші ящики не чіпаємо"
+                                   : " Sorted a backpack or an ordinary chest, the other chests are left alone"));
         }
         return;
     }
     // Built every time: both the file and the language can change in the game.
-    const auto language = g_game_text.language();
-    const auto names = ChestNames::build(read_names_csv(), g_rules, language,
-                                         [](uint32_t id) { return g_game_text.find(id); });
-    log("\n" + now() + " Language of the game: " + (language.empty() ? "unknown, using English names" : language));
-    std::vector<Chest> chests;
+    const auto game_text = [](uint32_t id) { return g_game_text.find(id); };
+    const auto names = ChestNames::build(read_names_csv(), g_rules, language, game_text);
+    if (g_options.log_plan) {
+        log("\n" + now() + (language.empty() ? " The language of the game is unknown, using English names" : ""));
+    }
     for (const auto& raw : snapshot.chests) {
         if (!raw.name_problem.empty()) log("Chest #" + std::to_string(raw.id) + ": " + raw.name_problem);
-        Chest chest{raw.id, raw.name, names.groups_in(raw.name), {}, raw.accepts_deposits, raw.slots, {}};
-        for (const auto& stack : raw.stacks) {
-            const auto name = debug_name(stack.info);
-            const auto category = stack.info ? stack.info[item_info::kCategory] : uint8_t{0xFF};
-            // An item without a readable name must not land in "Everything else".
-            const auto group = name.empty() ? kNoGroup : g_rules.place(name, category).group;
-            chest.stacks.push_back({stack.item_id, stack.instance_id, stack.amount, max_stack(stack.info), group,
-                                    std::string(name), g_rules.subgroup(name, category, group), g_rules.category(group)});
-        }
-        chests.push_back(std::move(chest));
     }
-    if (g_options.assign) assign_groups(chests, g_rules, names, g_options, g_balance);
-    log(describe(chests, plan_distribution(chests), g_rules));
+    if (g_options.move_items && g_can_transfer) {
+        if (const auto problem = merge_stacks(g_game, ecs, action, snapshot.chests); !problem.empty()) {
+            stop_moving(problem, ukrainian);
+            return;
+        }
+    }
+    auto chests = make_chests(snapshot.chests, g_rules, names, game_text);
+    const auto plan = plan_base(chests, g_rules, names, g_options, g_balance);
+    if (g_options.move_items) {
+        move_items(ecs, action, snapshot.chests, chests, plan, names, ukrainian);
+    } else {
+        log(report(chests, plan, names, ukrainian, false));
+        log(ukrainian ? "Нічого не перенесено: у chest-sorter.ini стоїть move_items = 0"
+                      : "Nothing was moved: move_items is 0 in chest-sorter.ini");
+    }
 }
 
 void sort_inventory_replacement(void* ecs, void* action) noexcept {
@@ -141,9 +187,9 @@ void sort_inventory_replacement(void* ecs, void* action) noexcept {
     try {
         const std::lock_guard lock(g_mutex);
         reload_rules_if_changed();
-        if (g_options.log_plan) log_plan(ecs, static_cast<const uint8_t*>(action));
+        if (g_options.log_plan || g_options.move_items) distribute_items(ecs, static_cast<const uint8_t*>(action));
     } catch (const std::exception&) {
-        // The log is optional, the inventory is already sorted.
+        // The opened inventory is already sorted, a transaction is never left open.
     }
 }
 
@@ -155,8 +201,11 @@ void install_chest_log(uint8_t* module, uint8_t* sort_routine) {
     }
     log(redirect_call(g_game.sort_inventory_call, spare_code(sort_routine, 0),
                       reinterpret_cast<const void*>(&sort_inventory_replacement))
-            ? "Chest log is ready, nothing will be moved between chests"
+            ? "Chest log is ready"
             : "Chest log is off, could not patch memory");
+    const auto unknown = find_transfer_api(module, g_transfer);
+    g_can_transfer = unknown.empty();
+    if (!g_can_transfer) log("Moving is off, not recognised in this game version: " + unknown);
 }
 
 void install(HMODULE self) {

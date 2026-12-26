@@ -5,6 +5,45 @@ project follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+Game revision 1326332 (Steam build 27410447). Moving was checked in a running
+single-player game with 13 magic chests, not in multiplayer.
+
+### Added
+
+- Items are really moved: sorting any magic chest of a base shares them out between
+  all of them. Off by default, `move_items = 1` in `[chests]` switches it on. The game
+  moves the items itself, a step works completely or is taken back, and everything is
+  counted afterwards.
+- An item that fills a whole chest gives the chest its name.
+- `crowded` in `[balance]`: a chest with many groups is less willing to take another
+  one. It is not a limit.
+- `!pattern` keeps items out of a group.
+- New groups: animal husbandry, fishing bait, throwables, runes, crafting materials.
+- A test bench tries the mod on bases full of real items without starting the game,
+  see `docs/BENCH.md`.
+
+### Changed
+
+- The groups follow the crafting menus of the game: improved potions are potions,
+  archaic essences are essences, torches are tools, trophies for the wall are
+  furniture. Parts of monsters lie with the trophies, flint with stone and rubble.
+- Tools share a chest with weapons rather than with rings, salt with food.
+- A name the player gave to a chest no longer decides what lies in it. With
+  `rename_my_names = 0` it still does.
+- The log shows item names of the game and numbers the chests from 1, in Ukrainian or
+  English.
+
+### Removed
+
+- The groups `Animal food` and `Other ammunition`, the subgroup `Farm animals` and the
+  option `named_chest`. In an old `chest-sorter.ini` the option is ignored.
+
+### Fixed
+
+- Sorting once more leaves the items where they are. In rare cases a few stacks still
+  move.
+- One small chest no longer makes the mod divide the groups finer everywhere.
+
 ## [0.2.0] - 2026-12-26
 
 Game revision 1326332 (Steam build 27410447). The plan was checked in a running

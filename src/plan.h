@@ -16,6 +16,9 @@ struct ChestStack {
     std::string item_name;
     uint32_t subgroup = kNoGroup;
     uint32_t category = kNoGroup;
+    uint32_t slot = UINT32_MAX;  // where it lies now
+    std::string title;           // the name the player sees
+    size_t move = SIZE_MAX;      // used while planning: the move that brought it here
 };
 
 struct Chest {
@@ -26,6 +29,7 @@ struct Chest {
     bool accepts_deposits = false;
     uint32_t slots = 0;
     std::vector<ChestStack> stacks;
+    uint32_t only_item = 0;        // this one item fills the whole chest
     bool assigned = false;  // the groups were chosen by assign_groups
     bool spare = false;     // no group was left for it, so it only gives
 
@@ -44,18 +48,23 @@ struct Plan {
 };
 
 // Looks at all chests together, gathers every group in one chest and names the
-// chest after it. A subgroup that fills a whole chest gets a chest of its own,
+// chest after it. An item that fills a whole chest alone gets that chest, named
+// after the item. A subgroup that fills a whole chest gets a chest of its own,
 // what is left of it stays with the group. A group that needs several chests is
 // divided by subgroups. If there are more groups than chests, small groups share
 // one, if possible with groups of the same category. Such a chest is named after
-// the category, and a chest without a common category gets no name. Chests already
-// named after a group keep the name as long as nothing else has to share them.
-// With rename_my_names off, a chest with any name keeps it and takes nothing else.
+// the category, and a chest without a common category gets no name. The name a
+// chest has now does not matter: it is a chest like any other. Only with
+// rename_my_names off the names count: such a chest takes what its name says, or
+// is left alone if the name is not a group.
 void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names,
                    const ChestOptions& options = {}, const Balance& balance = {});
 
 // Works out where the stacks belong. Nothing is moved.
 Plan plan_distribution(std::vector<Chest> chests);
 
-// Text for the log.
-std::string describe(const std::vector<Chest>& chests, const Plan& plan, const Rules& rules);
+// Both together, and such that sorting once more moves nothing or as little as
+// possible: what lies where has an influence on what a chest is chosen for.
+// Without options.assign the chests keep the groups they have.
+Plan plan_base(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names, const ChestOptions& options = {},
+               const Balance& balance = {});

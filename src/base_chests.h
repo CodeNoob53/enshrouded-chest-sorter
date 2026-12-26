@@ -33,13 +33,19 @@ struct GameApi {
 // Returns an empty string, or what was not recognised in this game version.
 std::string find_game_api(uint8_t* module, GameApi& api);
 
+// One slot of a chest, empty if stack.item_id is 0.
+struct Cell {
+    uint32_t inventory;  // the entity that holds this and 7 other slots
+    uint32_t index;
+    ItemStack stack;
+};
+
 struct RawChest {
     uint32_t id = 0;
     std::string name;
     std::string name_problem;  // why a chest that seems to have a name has none here
     bool accepts_deposits = false;
-    uint32_t slots = 0;
-    std::vector<ItemStack> stacks;
+    std::vector<Cell> cells;
 };
 
 struct BaseSnapshot {
@@ -51,5 +57,14 @@ struct BaseSnapshot {
 // ecs and action are the arguments of sortInventory.
 BaseSnapshot read_base(const GameApi& api, void* ecs, const uint8_t* action);
 
+// A pointer from the action context, or null.
+void* read_parameter(const uint8_t* action, size_t offset);
+
 // Largest amount of the item in one slot.
 uint32_t max_stack(const uint8_t* info);
+
+// Id of the text with the name of the item, or 0.
+uint32_t name_text_id(const uint8_t* info);
+
+// True if this is the description of the item.
+bool describes(const uint8_t* info, uint32_t item_id);

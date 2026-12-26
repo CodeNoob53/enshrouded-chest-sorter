@@ -18,8 +18,8 @@ public:
     int same_category = 50;   // for pairs that [affinity] does not mention
     int other_category = 0;   // the same, if the categories differ
     int shared_chest = 30;    // the chest is shared by several groups anyway
+    int crowded = 15;         // taken away for every group the chest already holds
     int already_there = 10;   // all of the group already lies in the chest
-    int named_chest = -40;    // the chest already has a name of a group
 
 private:
     std::map<std::pair<uint32_t, uint32_t>, int> pairs_;
