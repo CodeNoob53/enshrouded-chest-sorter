@@ -1,5 +1,7 @@
 #pragma once
+#include <chrono>
 #include <cstdint>
+#include <mutex>
 #include <span>
 #include <string>
 #include <vector>
@@ -44,8 +46,32 @@ struct Renaming {
     std::string problem;     // empty if every chest has its new name
     bool must_stop = false;  // the game may be in a state nobody expects
     std::vector<Rename> done;
+    std::vector<Rename> gone;  // the game does not know these chests any more
 };
 
 // Call it only where the game handles messages of players: no other part of the
 // game uses the table of texts at that time.
 Renaming rename_chests(const RenameApi& api, void* server, std::span<const Rename> renames);
+
+// Names wait here from the end of sorting until the server handles the messages of
+// players.
+class WaitingNames {
+public:
+    using Clock = std::chrono::steady_clock;
+
+    // state is BaseSnapshot::state. Replaces what was waiting.
+    void put(const void* state, std::vector<Rename> renames, Clock::time_point now = Clock::now());
+
+    struct Taken {
+        std::string problem;  // why the names must not be given
+        std::vector<Rename> renames;
+    };
+    // server is the argument of RenameApi::receive, an object that owns the state.
+    Taken take(const void* server, Clock::time_point now = Clock::now());
+
+private:
+    std::mutex mutex_;
+    std::vector<Rename> renames_;
+    const void* state_ = nullptr;
+    Clock::time_point time_;
+};

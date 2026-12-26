@@ -1133,14 +1133,32 @@ void test_real_rename(uint8_t* module, uint8_t* sort_routine) {
     world.open(11);
     const auto name_of = [&](size_t i) {
         const auto base = read_base(game, world.ecs(), world.action());
-        CHECK(base.problem.empty() && base.server == world.server_state() && base.chests.size() == 4);
+        CHECK(base.problem.empty() && base.state == world.server_state() && base.chests.size() == 4);
         return base.chests.at(i).name;
     };
     CHECK(name_of(0) == "Руда" && name_of(1) == "мій ящик" && name_of(2).empty());
 
     const std::vector<Rename> first = {{0, 11, "Руда", "Дерево"}, {1, 12, "мій ящик", ""}, {4, 99, "", "Зброя"},
                                        {2, 13, "", "Дерево"}, {3, 14, "", std::string(256, 'x')}};
-    auto result = rename_chests(api, world.server_state(), first);
+    // From the end of sorting to the server, as in the mod.
+    WaitingNames waiting;
+    const auto now = WaitingNames::Clock::now();
+    const auto* const state = read_base(game, world.ecs(), world.action()).state;
+    CHECK(waiting.take(world.server(), now).problem.empty() && waiting.take(nullptr, now).problem.empty());
+    waiting.put(state, first, now);
+    auto taken = waiting.take(world.server(), now + std::chrono::milliseconds(50));
+    CHECK(taken.problem.empty() && taken.renames.size() == first.size());
+    CHECK(waiting.take(world.server(), now).renames.empty());  // only once
+    for (void* const wrong : {static_cast<void*>(world.server_state()), static_cast<void*>(nullptr)}) {
+        waiting.put(state, first, now);
+        const auto refused = waiting.take(wrong, now);
+        CHECK(!refused.problem.empty() && refused.renames.empty());
+    }
+    waiting.put(state, first, now);
+    CHECK(!waiting.take(world.server(), now + std::chrono::minutes(1)).problem.empty());
+
+    auto result = rename_chests(api, world.server(), taken.renames);
+    CHECK(result.gone.size() == 1 && result.gone[0].chest == 99);
     CHECK(result.problem.empty() && !result.must_stop && result.done.size() == 4);
     CHECK(name_of(0) == "Дерево" && name_of(1).empty() && name_of(2) == "Дерево" && name_of(3) == std::string(256, 'x'));
     // Two chests share one text, and a text nobody needs leaves the table.
@@ -1148,10 +1166,10 @@ void test_real_rename(uint8_t* module, uint8_t* sort_routine) {
     const auto count = world.name_count();
 
     // The same names again and there and back a thousand times: the table does not grow.
-    rename_chests(api, world.server_state(), first);
+    rename_chests(api, world.server(), first);
     for (int i = 0; i < 1500; ++i) {
         const std::vector<Rename> next = {{0, 11, "", "Назва " + std::to_string(i)}, {1, 12, "", i % 2 ? "Сіль" : ""}};
-        CHECK(rename_chests(api, world.server_state(), next).problem.empty());
+        CHECK(rename_chests(api, world.server(), next).problem.empty());
     }
     CHECK(name_of(0) == "Назва 1499" && name_of(1) == "Сіль" && world.name_uses("Дерево") <= 2);
     CHECK(world.name_count() <= count + 2);
@@ -1159,7 +1177,7 @@ void test_real_rename(uint8_t* module, uint8_t* sort_routine) {
     // A full table is noticed before the game has let go of the old name.
     const auto texts = world.name_count();
     world.set_name_count(1020);
-    result = rename_chests(api, world.server_state(), first);
+    result = rename_chests(api, world.server(), first);
     CHECK(!result.problem.empty() && !result.must_stop && result.done.empty() && name_of(0) == "Назва 1499");
     world.set_name_count(texts);
     result = rename_chests(api, reinterpret_cast<void*>(0xDEAD0000DEADull), first);

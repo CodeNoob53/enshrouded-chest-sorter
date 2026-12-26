@@ -309,9 +309,9 @@ BaseSnapshot read_base(const GameApi& api, void* ecs, const uint8_t* action) {
     snapshot.opened_is_in_base = std::find(inventories.begin(), inventories.end(), opened) != inventories.end();
     if (!snapshot.opened_is_in_base) inventories = {opened};
 
-    snapshot.server = reader.server_state();
+    snapshot.state = reader.server_state();
     void* strings = nullptr;
-    if (!read(snapshot.server, server::kPlayerStrings, strings) || !strings) {
+    if (!read(snapshot.state, server::kPlayerStrings, strings) || !strings) {
         snapshot.problem = "the table of chest names was not found";
         return snapshot;
     }

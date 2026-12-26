@@ -51,7 +51,7 @@ struct RawChest {
 struct BaseSnapshot {
     std::string problem;  // empty on success
     bool opened_is_in_base = false;
-    void* server = nullptr;        // the server state, which owns the table of chest names
+    void* state = nullptr;         // the play state of the server, it leads to the table of chest names
     std::vector<RawChest> chests;  // only the opened one if it is not a magic chest
 };
 

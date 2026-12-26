@@ -147,7 +147,8 @@ entity and the text. Its handler is `0x140E825A0`, called once per tick:
 The mod does the same steps with the same functions. The sort handler runs as one of
 many systems and must not change the table, so it only leaves a list of names. The only
 call of the message handler goes through the mod, which gives the waiting names right
-after it. From there on they are ordinary names: the game sends new texts to the players
+after it. The handler gets the server object, not the state with `BasicPlayerInfos`: the
+server owns that state at `+0x1D8`, the world at `+0x1D0` and the table at `+0x58`. From there on they are ordinary names: the game sends new texts to the players
 and saves them with the world.
 
 The full message handler is found by signature, and the other functions are taken from

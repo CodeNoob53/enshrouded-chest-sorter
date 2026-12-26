@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 #include "scan.h"
 
@@ -12,7 +13,11 @@ namespace {
 namespace server {
 constexpr size_t kPlayerStrings = 0x58;
 constexpr size_t kWorld = 0x1D0;
+constexpr size_t kState = 0x1D8;  // the play state, a separate object
 }  // namespace server
+
+// The next tick comes at once. Anything old belongs to a world that was left.
+constexpr auto kTooOld = std::chrono::seconds(5);
 
 // The table has room for 1024 different texts. If it is full, the game lets go of
 // the old text before it notices that, so stop a little earlier.
@@ -69,6 +74,16 @@ Result set_name(const RenameApi& api, const uint8_t* state, uint32_t chest, cons
     }
 }
 
+bool owns(const void* server, const void* state) noexcept {
+    __try {
+        const void* owned;
+        std::memcpy(&owned, static_cast<const uint8_t*>(server) + server::kState, sizeof owned);
+        return state && owned == state;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 const char* describe(Result result) {
     switch (result) {
         case Result::kTableIsFull: return "the game has too many different names already";
@@ -107,6 +122,8 @@ constexpr ptrdiff_t kReceiveSize = 0xD08;
 constexpr std::string_view kSetText =
     "48 89 5C 24 10 55 56 57 41 54 41 57 48 83 EC 30 4D 8B 59 08 45 33 E4 49 8B 39 4D 8B F9 48 8B EA 48 8B F1 48 "
     "BB 25 23 22 84 E4 9C F2 CB";
+// Creates the play state and keeps it at +1D8h of the server.
+constexpr std::string_view kKeepState = "E8 ?? ?? ?? ?? 48 89 87 D8 01 00 00 48 8D 8F C8 18 00 00";
 constexpr std::string_view kCountTexts = "81 BA 00 02 00 00 00 04 00 00";  // cmp [rdx+200h], 400h
 
 // Where an instruction leads that ends with a 32-bit offset.
@@ -126,6 +143,7 @@ std::string find_rename_api(uint8_t* module, const GameApi& game, RenameApi& api
     if (set_name.size() != 1) return "naming of chests (" + std::to_string(set_name.size()) + ")";
     if (set_text.size() != 1) return "table of texts (" + std::to_string(set_text.size()) + ")";
     if (find_pattern(module, kCountTexts).empty()) return "size of the table of texts";
+    if (find_pattern(module, kKeepState).size() != 1) return "state of the server";
     auto* const code = set_name.front();
     if (code < receive.front() || code - receive.front() >= kReceiveSize) return "naming of chests is elsewhere";
     if (follow(code + kSetTextAt, 5) != set_text.front()) return "naming of chests uses another table";
@@ -163,12 +181,30 @@ Renaming rename_chests(const RenameApi& api, void* server, std::span<const Renam
     for (const auto& rename : renames) {
         const auto result =
             set_name(api, static_cast<const uint8_t*>(server), rename.chest, rename.to.data(), rename.to.size());
-        if (result == Result::kDone) renaming.done.push_back(rename);
-        // Somebody has just taken the chest away, the others can still get their names.
-        if (result == Result::kDone || result == Result::kGone) continue;
+        // If somebody has just taken a chest away, the others still get their names.
+        if (result == Result::kDone || result == Result::kGone) {
+            (result == Result::kDone ? renaming.done : renaming.gone).push_back(rename);
+            continue;
+        }
         renaming.problem = describe(result);
         renaming.must_stop = result != Result::kTableIsFull;
         break;
     }
     return renaming;
+}
+
+void WaitingNames::put(const void* state, std::vector<Rename> renames, Clock::time_point now) {
+    const std::lock_guard lock(mutex_);
+    renames_ = std::move(renames);
+    state_ = state;
+    time_ = now;
+}
+
+WaitingNames::Taken WaitingNames::take(const void* server, Clock::time_point now) {
+    const std::lock_guard lock(mutex_);
+    if (renames_.empty()) return {};
+    auto renames = std::exchange(renames_, {});
+    if (!owns(server, state_)) return {"the names belong to another world", {}};
+    if (now - time_ > kTooOld) return {"the server was busy for too long", {}};
+    return {{}, std::move(renames)};
 }

@@ -31,7 +31,10 @@ public:
         put(strings_, 0x214, kNodeSize);
 
         put(state_, 0x58, strings_);
-        put(state_, 0x1D0, server_world_);
+        // The server is another object, it owns the state.
+        put(server_, 0x58, strings_);
+        put(server_, 0x1D0, server_world_);
+        put(server_, 0x1D8, state_);
         put(state_, 0x1D8, items_);
         put(state_, 0x2B0, bases_);
         uint8_t* const players = state_ + 0x498;
@@ -59,6 +62,7 @@ public:
     void* ecs() { return ecs_; }
     uint8_t* action() { return action_; }
     uint8_t* server_state() { return state_; }
+    uint8_t* server() { return server_; }
     void open(uint32_t id) { put(input_, 0x74, id); }
     void move_player_out() { put(state_ + 0x498, (kPlayer - 1) * 0xA0 + 0x9D, uint8_t{0}); }
 
@@ -248,7 +252,8 @@ private:
     uint8_t* const items_ = block(0x100);
     uint8_t* const strings_ = block(0x240);
     uint8_t* const bases_ = block(0x200);
-    uint8_t* const state_ = block(0x1000);
+    uint8_t* const state_ = block(0xEA0);
+    uint8_t* const server_ = block(0x2300);
     uint8_t* const action_ = block(0x1B8);
     uint8_t* const input_ = block(0x100);
 };

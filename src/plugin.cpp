@@ -1,6 +1,5 @@
 #include <windows.h>
 
-#include <chrono>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
@@ -42,15 +41,8 @@ bool g_can_transfer = false;
 RenameApi g_rename{};
 bool g_can_rename = false;
 
-// The names wait here until the game handles the messages of players: only then
-// nothing else uses its table of names.
-struct {
-    std::mutex mutex;
-    std::vector<Rename> renames;
-    void* server = nullptr;
-    std::chrono::steady_clock::time_point time;
-    bool ukrainian = false;
-} g_waiting;
+WaitingNames g_waiting;
+bool g_ukrainian = false;  // the language of the last plan
 
 std::string now() {
     SYSTEMTIME t;
@@ -157,37 +149,26 @@ bool move_items(void* ecs, const uint8_t* action, const std::vector<RawChest>& r
 
 void rename_later(const BaseSnapshot& snapshot, const std::vector<Chest>& chests, bool ukrainian) {
     if (!g_can_rename) return;
-    auto renames = names_to_give(chests, g_options);
-    const std::lock_guard lock(g_waiting.mutex);
-    g_waiting.renames = std::move(renames);
-    g_waiting.server = snapshot.server;
-    g_waiting.time = std::chrono::steady_clock::now();
-    g_waiting.ukrainian = ukrainian;
+    g_ukrainian = ukrainian;
+    g_waiting.put(snapshot.state, names_to_give(chests, g_options));
 }
 
 // Gives the waiting names, right after the game has handled the names typed by players.
 void rename_now(void* server) {
-    // The next tick comes at once. Anything old belongs to a world that was left.
-    constexpr auto kTooOld = std::chrono::seconds(5);
-    std::vector<Rename> renames;
-    bool ukrainian = false;
-    {
-        const std::lock_guard lock(g_waiting.mutex);
-        if (g_waiting.renames.empty()) return;
-        renames = std::exchange(g_waiting.renames, {});
-        if (g_waiting.server != server || std::chrono::steady_clock::now() - g_waiting.time > kTooOld) return;
-        ukrainian = g_waiting.ukrainian;
-    }
+    const auto [reason, renames] = g_waiting.take(server);
+    if (reason.empty() && renames.empty()) return;
     const std::lock_guard lock(g_mutex);
-    if (!g_can_rename) return;
-    const auto result = rename_chests(g_rename, server, renames);
-    if (g_options.log_plan && !result.done.empty()) log(report_names(result.done, ukrainian));
+    auto result = reason.empty() ? rename_chests(g_rename, server, renames) : Renaming{reason};
+    if (g_options.log_plan && !result.done.empty()) log(report_names(result.done, g_ukrainian));
+    if (result.problem.empty() && !result.gone.empty()) {
+        result.problem = "the game does not know " + std::to_string(result.gone.size()) + " of the chests";
+    }
     if (result.problem.empty()) return;
-    log((ukrainian ? "Не всі ящики отримали назви. Причина: " : "Not every chest has got its name. Reason: ") +
+    log((g_ukrainian ? "Не всі ящики отримали назви. Причина: " : "Not every chest has got its name. Reason: ") +
         result.problem);
     if (result.must_stop) {
         g_can_rename = false;
-        log(ukrainian ? "Перейменування вимкнене до перезапуску гри" : "Renaming is off until the game is started again");
+        log(g_ukrainian ? "Перейменування вимкнене до перезапуску гри" : "Renaming is off until the game is started again");
     }
 }
 
