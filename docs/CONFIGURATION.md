@@ -23,6 +23,7 @@ Section `[chests]`, `1` is yes and `0` is no.
 
 | Option | `1` | `0` |
 | --- | --- | --- |
+| `snapshot` | with `log_plan`, save chest names and slots to `chest-sorter.snapshot` on each base sort | skip the snapshot |
 | `log_plan` | write to the log what goes where | write only problems |
 | `move_items` | sorting any magic chest of the base moves the items between all of them | nothing is moved. This is the default |
 | `assign` | the mod decides what each chest is for | only chests named after a group take part |
@@ -109,7 +110,19 @@ If there are more groups than chests, groups of one category share a chest.
 | several groups of one category | `Supplies` |
 | groups with nothing in common | none |
 
+When several assigned chests would share the same name, the mod lists the
+groups in each chest after distribution, for example `Ore, Metal, Currency`.
+For a single group it uses the kinds inside. The original name is used if
+the list exceeds 256 UTF-8 bytes. A plan can still have identical names.
+
 ## Balance
+
+With `pair_categories = Resources` in `[balance]`, when more groups need
+space than there are free chests, a new resource chest reserves room for
+its closest remaining partner if the whole partner fits. Its affinity must
+exceed `same_category` plus the nonnegative part of `already_there`. When
+sharing, a close neighbour helps unless another scores below `same_category`.
+List category keys separated by commas or leave the value empty to disable.
 
 When a group has to share a chest, every chest with enough room gets points and
 the group goes where there are most. It is not a chance: the same chests always
