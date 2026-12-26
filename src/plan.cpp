@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <map>
 #include <optional>
+#include <set>
 #include <tuple>
 
 namespace {
@@ -441,7 +442,10 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
             int score = groups.empty() ? balance.same_category : INT_MAX;
             for (const auto g : groups) score = std::min(score, balance.affinity(g, group, rules));
             if (shared(groups)) score += balance.shared_chest;
-            if (!groups.empty()) score -= balance.crowded * static_cast<int>(groups.size() - 1);
+            // Swords and axes are both weapons, so they count as one group.
+            std::set<uint32_t> inside;
+            for (const auto g : groups) inside.insert(rules.parent(g));
+            if (!inside.empty()) score -= balance.crowded * static_cast<int>(inside.size() - 1);
             const auto held = std::min(content[i][group], *largest);
             score += balance.already_there * static_cast<int>(held) / static_cast<int>(*largest);
             const Rank rank{room[i] < *largest, -score, ~room[i], i};

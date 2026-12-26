@@ -126,6 +126,11 @@ void test_default_config(const Rules& rules) {
     CHECK(group("Material_T3_Fognest_Ressource", kMaterials) == "Essences");
     CHECK(group("Material_T1_Resin", kMaterials) == "Crafting materials");
     CHECK(group("Tool_Torch01", kWeapons) == "Tools");
+    CHECK(group("Tool_Water_Pouch_Refillable", 3) == "Potions");
+    CHECK(group("Material_T1_CritterParts", kMaterials) == "Trophies");
+    CHECK(group("Material_T1_SpiderGland", kMaterials) == "Trophies");
+    CHECK(group("Material_T1_Bones", kMaterials) == "Animal parts");
+    CHECK(group("Material_T1_Stone_Flint", kMaterials) == "Terrain");
     CHECK(group("Consumable_Necromancer_Grenade_T2", kWeapons) == "Throwables");
     CHECK(group("Prop_Decoration_Boss_Trophy_Fell_Heavy_02_bronze", 6) == "Furniture");
 }
@@ -749,6 +754,18 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
     CHECK(base[2].suggested_name == "Equipment");
     CHECK(plan_distribution(base).no_space.empty());
 
+    // Kinds of one group do not make a chest crowded: tools go to the swords and
+    // axes, not to the rings, although there is more room.
+    base = {empty(1), empty(2), empty(3)};
+    for (const char* kind : {"Swords", "Daggers", "Axes", "Maces", "Hammers"}) add(base[0], kind, 4);
+    add(base[1], "Staves", 22);
+    add(base[2], "Jewelry", 13);
+    add(base[2], "Tools", 3);
+    assign_groups(base, rules, names, {}, balance);
+    const auto with_tools = plan_distribution(base);
+    CHECK(with_tools.moves.size() == 3 && with_tools.no_space.empty());
+    for (const auto& m : with_tools.moves) CHECK(m.from == 2 && m.to == 0);
+
     // A chest the player named "Resources" takes resources of every kind.
     base = {empty(1), empty(2)};
     base[0].name = "Resources";
@@ -778,7 +795,7 @@ void test_balance(const Rules& rules, const std::string& ini, const std::string&
     const auto names = ChestNames::build(csv, rules, "en-US", [](uint32_t) { return ""; });
     const auto group = [&](const char* name) { return names.groups_in(name).at(0); };
     const auto shipped = Balance::parse(ini, rules);
-    CHECK(shipped.affinity(group("Tools"), group("Weapons"), rules) == 20);
+    CHECK(shipped.affinity(group("Tools"), group("Weapons"), rules) == 100);
     CHECK(shipped.affinity(group("Staves"), group("Tools"), rules) == 20);  // both ways, and for kinds
     CHECK(shipped.affinity(group("Cloth"), group("Wood"), rules) == shipped.same_category);
     CHECK(shipped.affinity(group("Cloth"), group("Potions"), rules) == shipped.other_category);
