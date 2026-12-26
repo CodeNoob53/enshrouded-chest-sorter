@@ -21,7 +21,11 @@ if(NOT GIT_COMMIT)
 endif()
 configure_file(src/version.h.in generated/version.h @ONLY)
 
-add_library(sorter STATIC src/rules.cpp src/sorter.cpp src/hook.cpp)
+add_library(sorter STATIC
+  src/rules.cpp
+  src/sorter.cpp
+  src/hook.cpp
+  src/scan.cpp)
 target_include_directories(sorter PUBLIC src ${CMAKE_BINARY_DIR}/generated)
 
 add_library(dinput8 SHARED src/dllmain.cpp src/proxy.cpp src/dinput8.def src/version.rc)

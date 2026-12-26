@@ -30,6 +30,15 @@ constexpr uint8_t kCompare[] = {
 };
 constexpr size_t kCompareWindow = 0x200;
 
+bool write_code(uint8_t* target, const void* bytes, size_t size) {
+    DWORD old = 0;
+    if (!VirtualProtect(target, size, PAGE_EXECUTE_READWRITE, &old)) return false;
+    std::memcpy(target, bytes, size);
+    VirtualProtect(target, size, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), target, size);
+    return true;
+}
+
 }  // namespace
 
 FindResult find_sort_routine(uint8_t* module, uint8_t*& address) {
@@ -56,10 +65,12 @@ FindResult find_sort_routine(uint8_t* module, uint8_t*& address) {
 bool redirect(uint8_t* target, const void* replacement) {
     uint8_t jump[14] = {0xFF, 0x25, 0, 0, 0, 0};  // jmp [rip+0], address follows
     std::memcpy(jump + 6, &replacement, sizeof replacement);
-    DWORD old = 0;
-    if (!VirtualProtect(target, sizeof jump, PAGE_EXECUTE_READWRITE, &old)) return false;
-    std::memcpy(target, jump, sizeof jump);
-    VirtualProtect(target, sizeof jump, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), target, sizeof jump);
-    return true;
+    return write_code(target, jump, sizeof jump);
+}
+
+uint8_t* spare_code(uint8_t* redirected_routine, size_t index) { return redirected_routine + 0x20 + index * 0x10; }
+
+bool redirect_call(uint8_t* call, uint8_t* spare, const void* replacement) {
+    const auto offset = static_cast<int32_t>(spare - (call + 5));
+    return redirect(spare, replacement) && write_code(call + 1, &offset, sizeof offset);
 }
