@@ -8,8 +8,12 @@
 - [CHANGELOG.md](../CHANGELOG.md) follows
   [Keep a Changelog](https://keepachangelog.com).
 - The version is defined once, in `project(... VERSION ...)` in
-  `CMakeLists.txt`. It ends up in the DLL properties and in the log together
-  with the commit, so every build can be traced to its source.
+  `CMakeLists.txt`. It ends up in the file properties and in the log.
+- Right after a release it is raised to the next version. A build between
+  releases is `X.Y.Z-dev.N+commit`, where N counts the commits since the last
+  tag, so every commit gives another version.
+- Only builds of a commit are handed out or installed. `-dirty` at the end means
+  that the sources were changed after the commit.
 - Binaries are never committed. GitHub Actions builds them from the tag and
   attaches the zip and `SHA256SUMS.txt` to the GitHub Release.
 - A published version is never replaced. A mistake is fixed in the next one.
@@ -28,4 +32,4 @@
    ```
 
 The release workflow stops if the tag, `CMakeLists.txt` and the changelog
-disagree.
+disagree. Afterwards raise the version in `CMakeLists.txt` to the next one.
