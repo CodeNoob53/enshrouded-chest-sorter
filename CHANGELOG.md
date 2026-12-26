@@ -5,6 +5,9 @@ project follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+Game revision 1326332 (Steam build 27410447). The names were checked in a running
+single-player game with 13 magic chests, also after a restart, not in multiplayer.
+
 ### Added
 
 - The chests get their names in the game: after moving, each one is called after what
