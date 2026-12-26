@@ -5,6 +5,8 @@ project follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
 Game revision 1326332 (Steam build 27410447). The names were checked in a running
 single-player game with 13 magic chests, also after a restart, not in multiplayer.
 
@@ -109,7 +111,8 @@ Game revision 1326332 (Steam build 27410447). Not yet verified in a running game
 - The mod stays inactive if it does not recognise the game version.
 - `tools/dump_items.py` lists the internal item names of the installed game.
 
-[Unreleased]: https://github.com/CodeNoob53/enshrouded-chest-sorter/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/CodeNoob53/enshrouded-chest-sorter/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/CodeNoob53/enshrouded-chest-sorter/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/CodeNoob53/enshrouded-chest-sorter/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/CodeNoob53/enshrouded-chest-sorter/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/CodeNoob53/enshrouded-chest-sorter/releases/tag/v0.1.0
