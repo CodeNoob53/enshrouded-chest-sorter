@@ -34,6 +34,7 @@ baseline, `+` is better and `-` is worse.
 | nameless | chests with groups of different categories |
 | scattered | how many chests more than needed hold a group |
 | groups/chest | groups in one chest on average |
+| most groups | groups in the chest that holds the most of them |
 
 After every press the bench compares all items with the start. If one is lost
 or doubled, it prints `BROKEN` and fails.

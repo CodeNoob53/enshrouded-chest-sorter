@@ -243,7 +243,7 @@ constexpr Metric kMetrics[] = {
     {"moved", "moved", "перенесено"},           {"stuck", "no space", "не влізло"},
     {"foreign", "foreign", "чужих"},            {"again", "again", "вдруге"},
     {"nameless", "nameless", "без назви"},      {"scattered", "scattered", "розкидано"},
-    {"kinds", "groups/chest", "груп/ящик"},
+    {"kinds", "groups/chest", "груп/ящик"},     {"most", "most groups", "найбільше груп"},
 };
 using Result = std::map<std::string, double>;
 
@@ -367,6 +367,7 @@ struct Bench {
             if (inside.empty()) continue;
             ++used;
             kinds += inside.size();
+            result["most"] = std::max(result["most"], static_cast<double>(inside.size()));
             std::set<uint32_t> categories;
             for (const auto g : inside) categories.insert(rules.category(g));
             if (categories.size() > 1) ++result["nameless"];
@@ -433,9 +434,9 @@ void print_table(const std::vector<Base>& bases, const Results& results, const R
         const auto& now = results.at(base.title);
         const auto old = baseline.find(base.title);
         row(ukrainian ? base.title_uk : base.title, now, old == baseline.end() ? nullptr : &old->second, true);
-        for (const auto& [key, value] : now) total[key] += key == "kinds" ? value / static_cast<double>(bases.size()) : value;
+        for (const auto& [key, value] : now) total[key] += key == "kinds" || key == "most" ? value / static_cast<double>(bases.size()) : value;
         if (old == baseline.end()) continue;
-        for (const auto& [key, value] : old->second) old_total[key] += key == "kinds" ? value / static_cast<double>(bases.size()) : value;
+        for (const auto& [key, value] : old->second) old_total[key] += key == "kinds" || key == "most" ? value / static_cast<double>(bases.size()) : value;
     }
     row(ukrainian ? "РАЗОМ" : "TOTAL", total, old_total.empty() ? nullptr : &old_total, false);
     if (baseline.empty()) return;
