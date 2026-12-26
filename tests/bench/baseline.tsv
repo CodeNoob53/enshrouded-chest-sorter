@@ -1,91 +1,128 @@
-All materials	moved	326.4
+After the first sort	moved	29
+After the first sort	stuck	0
+After the first sort	foreign	0
+After the first sort	again	0
+After the first sort	nameless	0
+After the first sort	scattered	0
+After the first sort	kinds	2.41667
+After the first sort	most	4
+All materials	moved	261.8
 All materials	stuck	0
 All materials	foreign	0
 All materials	again	0
 All materials	nameless	0
 All materials	scattered	0
 All materials	kinds	1
-Armoury	moved	235.5
-Armoury	stuck	0.6
-Armoury	foreign	0.6
+All materials	most	1
+Armoury	moved	236.3
+Armoury	stuck	0
+Armoury	foreign	0
 Armoury	again	0
 Armoury	nameless	0
-Armoury	scattered	1.3
-Armoury	kinds	1.23571
-Builder	moved	244.9
-Builder	stuck	0.1
-Builder	foreign	0.1
+Armoury	scattered	1.4
+Armoury	kinds	1.24286
+Armoury	most	2.8
+Bait	moved	13
+Bait	stuck	0
+Bait	foreign	0
+Bait	again	0
+Bait	nameless	0
+Bait	scattered	0
+Bait	kinds	1.5
+Bait	most	2
+Builder	moved	246.1
+Builder	stuck	0.2
+Builder	foreign	0.2
 Builder	again	0
-Builder	nameless	0.2
-Builder	scattered	0.1
-Builder	kinds	1.0625
-Crowded	moved	184.5
+Builder	nameless	0
+Builder	scattered	0.2
+Builder	kinds	1.075
+Builder	most	2.1
+Crowded	moved	184.9
 Crowded	stuck	0
 Crowded	foreign	0
 Crowded	again	0
 Crowded	nameless	1.8
-Crowded	scattered	0.2
-Crowded	kinds	1.72
-Different sizes	moved	225.2
+Crowded	scattered	0.3
+Crowded	kinds	1.73
+Crowded	most	2.2
+Different sizes	moved	225.7
 Different sizes	stuck	0
 Different sizes	foreign	0
 Different sizes	again	0
-Different sizes	nameless	0.1
-Different sizes	scattered	4
-Different sizes	kinds	1.6
-Farmer	moved	187.2
-Farmer	stuck	0.3
-Farmer	foreign	0.3
+Different sizes	nameless	0.5
+Different sizes	scattered	4.1
+Different sizes	kinds	1.60667
+Different sizes	most	3.3
+Farmer	moved	188.5
+Farmer	stuck	0.1
+Farmer	foreign	0.1
 Farmer	again	0
 Farmer	nameless	0
-Farmer	scattered	0.3
-Farmer	kinds	1.2
-Few chests	moved	74
+Farmer	scattered	0.1
+Farmer	kinds	1.18333
+Farmer	most	2.2
+Few chests	moved	74.2
 Few chests	stuck	0
 Few chests	foreign	0
 Few chests	again	0
-Few chests	nameless	3.4
+Few chests	nameless	3.9
 Few chests	scattered	0
 Few chests	kinds	4.4
-First days	moved	34.6
+Few chests	most	5
+First days	moved	36
 First days	stuck	0
 First days	foreign	0
 First days	again	0
 First days	nameless	1.3
 First days	scattered	0
 First days	kinds	3.75
-Late	moved	643.5
+First days	most	5.7
+Late	moved	646.2
 Late	stuck	0
 Late	foreign	0
 Late	again	0
-Late	nameless	0.8
-Late	scattered	0.6
-Late	kinds	1.25833
-Middle	moved	221.4
+Late	nameless	2.5
+Late	scattered	0.7
+Late	kinds	1.25278
+Late	most	3
+Middle	moved	221
 Middle	stuck	0
 Middle	foreign	0
 Middle	again	0
-Middle	nameless	0.4
+Middle	nameless	0
 Middle	scattered	0
 Middle	kinds	2.35714
-Miner	moved	159.2
+Middle	most	4
+Miner	moved	159
 Miner	stuck	0
 Miner	foreign	0
 Miner	again	0
 Miner	nameless	0
 Miner	scattered	0
 Miner	kinds	1
-Named	moved	174.1
+Miner	most	1
+Named	moved	172.4
 Named	stuck	0
 Named	foreign	0
 Named	again	0
 Named	nameless	0
 Named	scattered	0
 Named	kinds	1.25
+Named	most	2
+One chest	moved	0
+One chest	stuck	0
+One chest	foreign	0
+One chest	again	0
+One chest	nameless	1
+One chest	scattered	0
+One chest	kinds	20
+One chest	most	20
 Reference	moved	127
 Reference	stuck	0
 Reference	foreign	0
 Reference	again	0
 Reference	nameless	0
 Reference	scattered	0
-Reference	kinds	2.41667
+Reference	kinds	2.5
+Reference	most	5
