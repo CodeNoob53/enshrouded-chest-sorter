@@ -7,11 +7,34 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
+      # The branch itself and not a trial merge: the version of the build then
+      # names a commit that exists. main requires branches to be up to date.
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0  # the version is counted from the last tag
+          persist-credentials: false
       - run: cmake -B build -A x64
       - run: cmake --build build --config Release --parallel
       - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Collect the mod
+        shell: bash
+        run: |
+          mkdir -p package/plugins
+          cp build/Release/chest-sorter.asi config/chest-sorter.ini config/chest-names.csv package/plugins/
+          version=$(sed -n 's/#define MOD_FULL_VERSION "\(.*\)"/\1/p' build/generated/version.h)
+          echo "NAME=chest-sorter-$version" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.NAME }}
+          path: package
+          retention-days: 30
