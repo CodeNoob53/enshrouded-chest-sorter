@@ -128,6 +128,33 @@ is missing, moving is off and the plan is still written.
 Weapons and other items with a state of their own keep it: the commit of the game
 updates where they are.
 
+## Naming chests
+
+The name of a chest is the component `CustomPlayerString`: the id of a text in
+`CustomPlayerStringsSystem`. The id is the FNV-1a hash (64 bits) of the text, and the
+table counts how many entities use each text. It has room for 1024 texts of up to 256
+bytes in UTF-8.
+
+When a player types a name, the server gets a `CustomPlayerStringClientMessage` with the
+entity and the text. Its handler is `0x140E825A0`, called once per tick:
+
+1. `0x1409B9D20` finds the component of the entity.
+2. `0x140E8FA80` lets go of the old text, adds the new one and returns its id. An
+   empty text has the id 0.
+3. The id is written into the component. An entity without one gets it from
+   `0x140967600`.
+
+The mod does the same steps with the same functions. The sort handler runs as one of
+many systems and must not change the table, so it only leaves a list of names. The only
+call of the message handler goes through the mod, which gives the waiting names right
+after it. From there on they are ordinary names: the game sends new texts to the players
+and saves them with the world.
+
+The full message handler is found by signature, and the other functions are taken from
+its calls. If anything differs, renaming is off and the rest works. The mod stops at 1000
+texts, because a full table lets go of the old text before it refuses the new one. Every
+name is read back; if one is not kept, renaming is off until the next start.
+
 ## Texts of the game
 
 The game keeps its texts in a `LocaPool`, created once at `0x141245420`. The mod
@@ -152,6 +179,7 @@ crafting menu and to item names.
 | `game_text.*`, `chest_names.*` | names of chests |
 | `balance.*`, `plan.*`, `base_plan.*` | who shares a chest, what goes where |
 | `transfer.*` | moves the items and checks the result |
+| `rename.*` | gives names to the chests |
 | `report.*` | the plan as text for the log |
 
 ## After a game update

@@ -26,11 +26,15 @@ Section `[chests]`, `1` is yes and `0` is no.
 | `log_plan` | write to the log what goes where | write only problems |
 | `move_items` | sorting any magic chest of the base moves the items between all of them | nothing is moved. This is the default |
 | `assign` | the mod decides what each chest is for | only chests named after a group take part |
-| `rename_chests` | the plan may give names to chests | it never does |
-| `rename_my_names` | a chest with a name is a chest like any other | the name stays and says what the chest takes |
+| `rename_chests` | after moving, each chest is named after what lies in it. Needs `move_items = 1` | no name is changed |
+| `rename_my_names` | a chest with a name is a chest like any other, its name is replaced or removed | the name stays and says what the chest takes |
 
 With `rename_my_names = 0` a chest called `Ore` takes nothing but ore, and a
 chest with a name that is not a group is left alone.
+
+A chest whose groups have nothing in common has no name. The log tells every old and
+new name. A name is plain text: all players see it in the language of the player whose
+game runs the world.
 
 ## Groups
 
