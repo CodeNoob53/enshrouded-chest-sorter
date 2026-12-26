@@ -1,5 +1,25 @@
 cmake_minimum_required(VERSION 3.21)
-project(EnshroudedChestSorter VERSION 0.2.0 LANGUAGES CXX RC)
+
+# The version comes from the git tags, nothing has to be edited for a release.
+# The tag v1.2.3 gives "1.2.3". Commits after it give "1.2.4-dev.N+commit", where N
+# counts them, so every commit has its own version, newer than the last release.
+execute_process(COMMAND git describe --tags --long --dirty --match "v[0-9]*"
+  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+  OUTPUT_VARIABLE GIT_DESCRIBE OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(GIT_DESCRIBE MATCHES "^v([0-9]+)\\.([0-9]+)\\.([0-9]+)-([0-9]+)-g([0-9a-f]+(-dirty)?)$")
+  set(MOD_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}")
+  set(MOD_FULL_VERSION "${MOD_VERSION}")
+  if(NOT CMAKE_MATCH_4 EQUAL 0 OR CMAKE_MATCH_6)
+    math(EXPR NEXT_PATCH "${CMAKE_MATCH_3} + 1")
+    set(MOD_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${NEXT_PATCH}")
+    set(MOD_FULL_VERSION "${MOD_VERSION}-dev.${CMAKE_MATCH_4}+${CMAKE_MATCH_5}")
+  endif()
+else()
+  set(MOD_VERSION "0.0.0")
+  set(MOD_FULL_VERSION "0.0.0-dev")
+endif()
+message(STATUS "Version ${MOD_FULL_VERSION}")
+project(EnshroudedChestSorter VERSION ${MOD_VERSION} LANGUAGES CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,19 +33,6 @@ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "Enshrouded is 64-bit only, configure with -A x64")
 endif()
 
-# A build of the tag vX.Y.Z is "X.Y.Z". Any other build is "X.Y.Z-dev.N+commit",
-# where N counts commits since the last tag, so every commit has its own version.
-execute_process(COMMAND git describe --tags --long --dirty --match "v[0-9]*"
-  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-  OUTPUT_VARIABLE GIT_DESCRIBE OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-if(GIT_DESCRIBE STREQUAL "")
-  set(MOD_FULL_VERSION "${PROJECT_VERSION}-dev")
-elseif(GIT_DESCRIBE MATCHES "^v${PROJECT_VERSION}-0-g[0-9a-f]+$")
-  set(MOD_FULL_VERSION "${PROJECT_VERSION}")
-elseif(GIT_DESCRIBE MATCHES "-([0-9]+)-g([0-9a-f]+(-dirty)?)$")
-  set(MOD_FULL_VERSION "${PROJECT_VERSION}-dev.${CMAKE_MATCH_1}+${CMAKE_MATCH_2}")
-endif()
-message(STATUS "Version ${MOD_FULL_VERSION}")
 # Configure again after every commit.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS .git/logs/HEAD)
 configure_file(src/version.h.in generated/version.h @ONLY)
@@ -43,3 +50,7 @@ enable_testing()
 add_executable(sorter_tests tests/tests.cpp)
 target_link_libraries(sorter_tests PRIVATE sorter)
 add_test(NAME sorter_tests COMMAND sorter_tests ${CMAKE_SOURCE_DIR}/config/chest-sorter.ini)
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+  add_test(NAME release_tests COMMAND ${Python3_EXECUTABLE} -m unittest discover ${CMAKE_SOURCE_DIR}/tests)
+endif()
