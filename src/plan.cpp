@@ -347,9 +347,12 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
                                               [&](uint32_t other) { return related(g, other); });
                 if (same) lack -= room[index];
             }
-            // First by category, then by group. Chests that nobody lacks still
-            // give the largest groups a place of their own.
-            const auto score = std::max<int64_t>(lack, 0) * 100000 + demand[g];
+            // First by category, then by group. Chests that nobody lacks go to
+            // large groups and to categories with many groups for few chests.
+            int64_t waiting = 0, places = 1;
+            for (uint32_t other = 0; other < rules.size(); ++other) waiting += demand[other] && related(g, other);
+            for (const auto& chest : chests) places += !chest.groups.empty() && related(g, chest.groups[0]);
+            const auto score = std::max<int64_t>(lack, 0) * 100000 + demand[g] + balance.crowded * waiting / places;
             if (score > std::get<0>(best_group)) best_group = {score, g};
         }
         const auto group = std::get<1>(best_group);
@@ -384,6 +387,7 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
             int score = groups.empty() ? balance.same_category : INT_MAX;
             for (const auto g : groups) score = std::min(score, balance.affinity(g, group, rules));
             if (shared(groups)) score += balance.shared_chest;
+            if (!groups.empty()) score -= balance.crowded * static_cast<int>(groups.size() - 1);
             const auto held = std::min(content[i][group], *largest);
             score += balance.already_there * static_cast<int>(held) / static_cast<int>(*largest);
             const Rank rank{room[i] < *largest, -score, ~room[i], i};
