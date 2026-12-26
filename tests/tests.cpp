@@ -1,18 +1,33 @@
 // Usage:
 //   sorter_tests <chest-sorter.ini>                      unit tests
 //   sorter_tests <chest-sorter.ini> <enshrouded.exe>     also hooks the real routine
+//   sorter_tests <chest-sorter.ini> <enshrouded.exe> <texts> <language>
+//                                                        also prints all chest names
 //   sorter_tests <chest-sorter.ini> --classify <csv>     prints the group of every item
 #include <windows.h>
 
+#include <algorithm>
+#include <array>
+#include <map>
+
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
+#include "base_chests.h"
+#include "chest_names.h"
+#include "fake_world.h"
+#include "game_text.h"
 #include "hook.h"
+#include "plan.h"
+#include "ini.h"
+#include "scan.h"
 #include "sorter.h"
 
 namespace {
@@ -76,7 +91,7 @@ void test_parse() {
     CHECK(rules.group_name(0) == "Ore");
     CHECK(rules.place("T1_Rock", kMaterials).pattern == 1);
     CHECK(rules.place("Anything", kWeapons).group == 1);
-    CHECK(rules.place("Anything", 255).group == 2);
+    CHECK(rules.place("Anything", 255).group == kNoGroup);
     CHECK(Rules::parse("").size() == 0);
 }
 
@@ -126,6 +141,577 @@ void test_unreadable_names(const Rules& rules) {
     CHECK(stack.item_id == 1);
 }
 
+// Names as a player with the Ukrainian game sees them, without the game itself.
+ChestNames ukrainian_names(const Rules& rules, const std::string& csv) {
+    return ChestNames::build(csv, rules, "uk-UA", [](uint32_t id) {
+        return id == 0x47FB9299 ? "Зброя" : id == 0x2BE4BAB5 ? "Дерево" : "";
+    });
+}
+
+void test_csv() {
+    const auto rows = parse_csv("\xEF\xBB\xBF" "a;b\r\n\"x;\"\"y\"\"\";2\r\n");
+    CHECK(rows.size() == 3 && rows[0][0] == "a" && rows[1][0] == "x;\"y\"" && rows[1][1] == "2");
+    CHECK(parse_csv("a,b;c\n")[0].size() == 2);
+    CHECK(parse_csv("").size() == 1);
+}
+
+void test_chest_names(const Rules& rules, const std::string& ini, const std::string& csv) {
+    const auto names = ukrainian_names(rules, csv);
+    const auto groups = [&](const char* name) {
+        std::string text;
+        for (const auto g : names.groups_in(name)) text += std::string(rules.group_name(g)) + "|";
+        return text;
+    };
+    CHECK(groups("Ore") == "Ore|");
+    CHECK(groups("  РУДА ") == "Ore|");
+    CHECK(groups("дерево, Руда") == "Ore|Wood|");
+    CHECK(groups("Булави") == "Maces|");
+    CHECK(groups("Руда, мій ящик 2") == "Ore|");
+    CHECK(groups("Мій ящик").empty() && groups("").empty() && groups(",,").empty() && groups("\xFF\xFE").empty());
+
+    const auto rows = parse_csv(csv);
+    for (uint32_t g = 0; g < rules.total(); ++g) {
+        // Every group is in the table once, and its name leads back to it.
+        CHECK(std::count_if(rows.begin(), rows.end(), [&](const auto& r) { return r[0] == rules.group_name(g); }) == 1);
+        CHECK(names.groups_in(names.display_name(g)) == std::vector<uint32_t>{g});
+    }
+
+    // Own column, then the game, then English.
+    const auto small = Rules::parse("[groups]\nOre=*o*\nWood=*w*\nHerbs=*h*\nStone=*s*\n");
+    const auto game = [](uint32_t id) { return id == 7 ? "Holz" : id == 8 ? "Holz" : id == 9 ? "Stein, Glas" : ""; };
+    const std::string table = "group,game text,en,de,pt,pt-BR\nOre,7,Ore,Erz,Um,Dois\nWood,7,Wood,\nHerbs,8,Herbs\nStone,9,Rock\n";
+    auto built = ChestNames::build(table, small, "de-DE", game);
+    CHECK(built.display_name(0) == "Erz" && built.display_name(1) == "Holz");
+    CHECK(built.display_name(2) == "Herbs");  // "Holz" is taken
+    CHECK(built.display_name(3) == "Rock");   // a comma would make two names of it
+    CHECK(built.groups_in("Dois") == std::vector<uint32_t>{0});
+    CHECK(ChestNames::build(table, small, "pt-BR", game).display_name(0) == "Dois");
+    CHECK(ChestNames::build(table, small, "pt-PT", game).display_name(0) == "Um");
+    CHECK(ChestNames::build(table, small, "", [](uint32_t) { return ""; }).display_name(0) == "Ore");
+    CHECK(ChestNames::build("", small, "de-DE", game).display_name(0) == "Ore");
+
+    CHECK(read_chest_options(ini).log_plan && !read_chest_options("").log_plan);
+    CHECK(!read_chest_options("[chests]\nlog_plan = 0 ; 1 - yes\n").log_plan);
+    CHECK(read_chest_options("[chests]\nlog_plan = 1   ; 1 - yes, 0 - no\n").log_plan);
+    CHECK(!read_chest_options("[groups]\nlog_plan = 1\n").log_plan);
+}
+
+ChestStack stack_of(uint32_t item, uint32_t group, uint32_t amount, uint32_t max = 100, uint32_t instance = 0) {
+    return {item, instance, amount, max, group, "item" + std::to_string(item)};
+}
+
+void test_plan() {
+    const auto make = [](uint32_t id, std::vector<uint32_t> groups, uint32_t slots, std::vector<ChestStack> stacks) {
+        return Chest{id, "chest", std::move(groups), {}, true, slots, std::move(stacks)};
+    };
+    // Misplaced stacks go home, stacks at home and stacks without a home stay.
+    auto plan = plan_distribution({make(1, {0}, 8, {stack_of(10, 0, 5), stack_of(20, 1, 6), stack_of(30, 7, 1)}),
+                                   make(2, {1}, 8, {})});
+    CHECK(plan.moves.size() == 1 && plan.moves[0].from == 0 && plan.moves[0].to == 1);
+    CHECK(plan.moves[0].stack.item_id == 20 && plan.no_space.empty());
+
+    // Unnamed chests and chests that refuse deposits neither give nor take.
+    auto refuses = make(2, {1}, 8, {stack_of(11, 0, 1)});
+    refuses.accepts_deposits = false;
+    plan = plan_distribution({make(1, {0}, 8, {stack_of(20, 1, 6)}), refuses, make(3, {}, 8, {stack_of(12, 0, 1)})});
+    CHECK(plan.moves.empty() && plan.no_space.empty());
+
+    // The chest that already has the item wins, then the most specific one.
+    plan = plan_distribution({make(1, {5}, 8, {stack_of(20, 1, 6), stack_of(21, 1, 6)}), make(2, {1, 2}, 8, {stack_of(20, 1, 1)}),
+                              make(3, {1}, 8, {})});
+    CHECK(plan.moves.size() == 2 && plan.moves[0].to == 1 && plan.moves[1].to == 2);
+
+    // A full chest still takes what merges, but nothing else.
+    plan = plan_distribution({make(1, {0}, 8, {stack_of(20, 1, 40), stack_of(20, 1, 40), stack_of(22, 1, 1, 1, 9)}),
+                              make(2, {1}, 1, {stack_of(20, 1, 50)})});
+    CHECK(plan.moves.size() == 1 && plan.moves[0].stack.amount == 40 && plan.no_space.size() == 2);
+
+    // Two full chests swap as soon as one slot is free.
+    plan = plan_distribution({make(1, {0}, 1, {stack_of(20, 1, 1, 1)}), make(2, {1}, 2, {stack_of(10, 0, 1, 1), stack_of(21, 1, 1, 1)}),
+                              make(3, {0}, 1, {})});
+    CHECK(plan.moves.size() == 2 && plan.no_space.empty());
+    CHECK(plan_distribution({}).moves.empty());
+
+    // Full chests exchange stacks in a ring.
+    plan = plan_distribution({make(1, {0}, 1, {stack_of(20, 1, 1, 1)}), make(2, {1}, 1, {stack_of(30, 2, 1, 1)}),
+                              make(3, {2}, 1, {stack_of(10, 0, 1, 1)})});
+    CHECK(plan.moves.size() == 3 && plan.no_space.empty());
+}
+
+void test_assign_groups(const Rules& rules, const std::string& ini, const std::string& csv) {
+    const auto names = ukrainian_names(rules, csv);
+    const auto group = [&](const char* name) { return names.groups_in(name).at(0); };
+    const auto ore = group("Ore"), wood = group("Wood"), metal = group("Metal");
+    std::vector<Chest> chests = {
+        {1, "", {}, {}, true, 8, {stack_of(1, ore, 9, 10), stack_of(2, ore, 9, 10), stack_of(3, wood, 1, 10)}},
+        {2, "", {}, {}, true, 8, {stack_of(3, wood, 9, 10), stack_of(4, wood, 9, 10), stack_of(5, metal, 1, 10)}},
+        {3, "Мій ящик", {}, {}, true, 8, {stack_of(1, ore, 1, 10)}},
+        {4, "", {}, {}, false, 8, {stack_of(1, ore, 1, 10)}},
+    };
+    assign_groups(chests, rules, names);
+    CHECK(chests[0].groups.front() == ore && chests[1].groups.front() == wood);
+    CHECK(chests[0].suggested_name.starts_with("Руда") && chests[1].suggested_name.starts_with("Дерево"));
+    CHECK(chests[2].groups.front() == metal && chests[3].groups.empty());
+    const auto shipped = read_chest_options(ini), none = read_chest_options("");
+    CHECK(shipped.assign && shipped.rename_chests && shipped.rename_my_names);
+    CHECK(none.assign && none.rename_chests && none.rename_my_names);
+    const auto off = read_chest_options("[chests]\nassign = 0\nrename_chests = 0;x\nrename_my_names=0\n");
+    CHECK(!off.assign && !off.rename_chests && !off.rename_my_names);
+
+    // Random crowded bases: nothing is lost, no chest overflows.
+    const auto balance = Balance::parse(ini, rules);
+    // Items 0..59 are of subgroups, the others of groups.
+    const auto sub_of = [&](uint32_t item) {
+        return item < 60 ? static_cast<uint32_t>(rules.size() + item % (rules.subgroups_end() - rules.size())) : kNoGroup;
+    };
+    const auto group_of = [&](uint32_t item) {
+        return item < 60 ? rules.parent(sub_of(item)) : item % static_cast<uint32_t>(rules.size());
+    };
+    uint32_t seed = 1, stuck = 0, moves = 0;
+    std::array<size_t, 4> later{};
+    const auto next = [&](uint32_t limit) { return (seed = seed * 1103515245u + 12345u) / 65536u % limit; };
+    for (int round = 0; round < 300; ++round) {
+        std::vector<Chest> base;
+        for (uint32_t c = 0; c < 9; ++c) {
+            base.push_back({c + 1, "", {}, {}, true, 24, {}});
+            const uint32_t used = c == 0 ? 3 : 24 - next(2);
+            for (uint32_t s = 0; s < used; ++s) {
+                const uint32_t item = next(120);
+                const bool unique = item % 6 == 0;
+                base[c].stacks.push_back({item + 1, unique ? round * 1000 + c * 24 + s + 1 : 0, unique ? 1 : next(50) + 1, unique ? 1u : 50u,
+                                          group_of(item), "x", sub_of(item), rules.category(group_of(item))});
+            }
+        }
+        const auto apply = [](std::vector<Chest>& where, const Plan& plan) {
+            for (const auto& m : plan.moves) {
+                auto& from = where[m.from].stacks;
+                const auto it = std::find_if(from.begin(), from.end(), [&](const ChestStack& s) {
+                    return s.item_id == m.stack.item_id && s.instance_id == m.stack.instance_id && s.amount == m.stack.amount;
+                });
+                if (it == from.end()) return false;
+                from.erase(it);
+            }
+            for (const auto& m : plan.moves) {
+                auto left = m.stack;
+                for (auto& s : where[m.to].stacks) {
+                    if (s.item_id != left.item_id || s.instance_id || left.instance_id) continue;
+                    const auto part = std::min(left.amount, s.max_amount - s.amount);
+                    s.amount += part;
+                    left.amount -= part;
+                }
+                if (left.amount) where[m.to].stacks.push_back(left);
+            }
+            return true;
+        };
+        const auto total = [](const std::vector<Chest>& where) {
+            std::map<uint32_t, uint64_t> sum;
+            for (const auto& c : where)
+                for (const auto& s : c.stacks) sum[s.item_id] += s.amount;
+            return sum;
+        };
+        assign_groups(base, rules, names, {}, balance);
+        auto after = base;
+        const auto plan = plan_distribution(base);
+        CHECK(apply(after, plan));
+        CHECK(total(after) == total(base));
+        for (const auto& c : after) CHECK(c.stacks.size() <= c.slots);
+        std::set<uint32_t> moved;
+        for (const auto& m : plan.moves) {
+            if (m.stack.instance_id) CHECK(moved.insert(m.stack.instance_id).second);
+        }
+        moves += static_cast<uint32_t>(plan.moves.size());
+        stuck += static_cast<uint32_t>(plan.no_space.size());
+        // Sort again and again, with the chests renamed.
+        for (size_t turn = 0; turn < later.size(); ++turn) {
+            for (auto& c : after) {
+                if (!c.suggested_name.empty()) c.name = c.suggested_name;
+                c.suggested_name.clear();
+                c.groups = names.groups_in(c.name);
+                c.assigned = c.spare = false;
+            }
+            assign_groups(after, rules, names, {}, balance);
+            const auto next_plan = plan_distribution(after);
+            CHECK(apply(after, next_plan));
+            CHECK(total(after) == total(base));
+            later[turn] += next_plan.moves.size();
+        }
+    }
+    std::printf("300 crowded bases: %u moves, %u without space, then %zu, %zu, %zu, %zu moves\n", moves, stuck, later[0], later[1],
+                later[2], later[3]);
+}
+
+void test_scan() {
+    auto* const self = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
+    CHECK(find_pattern(self, "?? ??").empty());
+    CHECK(find_pattern(self, "0F 0B 13 37 0F 0B 13 38 0F 0B 13 39").empty());
+}
+
+// The real lookups of the game read a world built by the test.
+void test_real_lookups(uint8_t* module, uint8_t* sort_routine, const Rules& rules, const std::string& csv) {
+    GameApi api;
+    const auto missing = find_game_api(module, api);
+    if (!missing.empty()) std::printf("not found: %s\n", missing.c_str());
+    CHECK(missing.empty());
+    if (!missing.empty()) return;
+    std::printf("sortInventory call at +0x%llx\n", static_cast<unsigned long long>(api.sort_inventory_call - module));
+
+    Items items;
+    const auto ore = items.add(501, "Material_T2_Ore_Copper", kMaterials);
+    const auto wood = items.add(502, "Material_T1_Wood_Logs", kMaterials);
+    const_cast<uint8_t*>(ore.info)[0x14] = 250;
+
+    FakeWorld world;
+    world.add_item(501, ore.info);
+    world.add_item(502, wood.info);
+    world.add_chest(11, "Руда", {{501, 30, 0}, {0, 0, 0}, {502, 7, 0}});
+    world.add_chest(12, "Дерево", {{502, 1, 0}, {502, 1, 0}, {502, 1, 0}, {502, 1, 0}, {502, 1, 0}, {502, 1, 0}, {502, 1, 0}, {502, 1, 0}, {501, 9, 77}}, 3);
+    world.add_chest(13, "", {{501, 1, 0}});
+    world.add_chest(14, "Ore", {}, 1, true, 0);
+    world.add_chest(15, "Ore", {}, 1, false);
+    world.add_chest(16, "Ore", {}, 1, true, 1);
+    world.add_chest(17, "Ore", {}, 1, true, -1, false);       // near, but not a magic chest
+    world.add_chest(18, "Ore", {}, 1, true, -1, true, 500);  // outside of the base area
+
+    world.open(11);
+    auto base = read_base(api, world.ecs(), world.action());
+    CHECK(base.problem.empty() && base.opened_is_in_base);
+    CHECK(base.chests.size() == 7);
+    if (base.chests.size() == 7) {
+        const auto& chest = base.chests;
+        CHECK(chest[0].id == 11 && chest[0].name == "Руда" && chest[0].slots == 8 && chest[0].accepts_deposits);
+        CHECK(chest[0].stacks.size() == 2 && chest[0].stacks[0].item_id == 501 && chest[0].stacks[0].amount == 30);
+        CHECK(debug_name(chest[0].stacks[0].info) == "Material_T2_Ore_Copper");
+        CHECK(max_stack(chest[0].stacks[0].info) == 250 && max_stack(nullptr) == 1);
+        CHECK(chest[1].slots == 24 && chest[1].stacks.size() == 9 && chest[1].stacks[8].instance_id == 77);
+        CHECK(chest[2].name.empty());
+        CHECK(!chest[3].accepts_deposits && !chest[4].accepts_deposits && chest[5].accepts_deposits);
+    }
+
+    // The same steps as in the mod, to see the text of the log.
+    const auto names = ukrainian_names(rules, csv);
+    std::vector<Chest> chests;
+    for (const auto& raw : base.chests) {
+        Chest chest{raw.id, raw.name, names.groups_in(raw.name), {}, raw.accepts_deposits, raw.slots, {}};
+        for (const auto& s : raw.stacks) {
+            const auto name = debug_name(s.info);
+            chest.stacks.push_back({s.item_id, s.instance_id, s.amount, max_stack(s.info), rules.place(name, kMaterials).group, std::string(name)});
+        }
+        chests.push_back(chest);
+    }
+    const auto plan = plan_distribution(chests);
+    CHECK(plan.moves.size() == 2);
+    std::printf("%s\n", describe(chests, plan, rules).c_str());
+
+    world.open(17);
+    const auto ordinary = read_base(api, world.ecs(), world.action());
+    CHECK(!ordinary.opened_is_in_base && ordinary.chests.size() == 1 && ordinary.chests[0].name == "Ore");
+    world.open(18);
+    CHECK(!read_base(api, world.ecs(), world.action()).problem.empty());
+    world.open(999);
+    CHECK(!read_base(api, world.ecs(), world.action()).problem.empty());
+    world.open(0);
+    CHECK(!read_base(api, world.ecs(), world.action()).problem.empty());
+    world.open(11);
+
+    // Broken pointers end in a message, never in a crash.
+    CHECK(!read_base(api, world.ecs(), nullptr).problem.empty());
+    CHECK(!read_base(api, reinterpret_cast<void*>(0x10), world.action()).problem.empty());
+    for (size_t offset = 0; offset < 0x1B8; offset += 8) {
+        void* saved;
+        const auto bad = reinterpret_cast<void*>(0xDEAD0000DEADull);
+        std::memcpy(&saved, world.action() + offset, 8);
+        std::memcpy(world.action() + offset, &bad, 8);
+        read_base(api, world.ecs(), world.action());
+        std::memcpy(world.action() + offset, &saved, 8);
+    }
+    // Names are refused if the server state is not laid out as expected.
+    auto* const known = world.server_state() + 0x2B0;
+    known[0] ^= 0xFF;
+    CHECK(!read_base(api, world.ecs(), world.action()).problem.empty());
+    known[0] ^= 0xFF;
+    CHECK(read_base(api, world.ecs(), world.action()).problem.empty());
+    // An unnamed chest is not a problem, a name without text is.
+    CHECK(base.chests[0].name_problem.empty() && base.chests[2].name_problem.empty());
+    world.forget_names();
+    base = read_base(api, world.ecs(), world.action());
+    CHECK(base.chests[0].name.empty() && !base.chests[0].name_problem.empty() && base.chests[2].name_problem.empty());
+    world.move_player_out();
+    CHECK(!read_base(api, world.ecs(), world.action()).problem.empty());
+
+    // The call now goes to the replacement, sortInventory itself is untouched.
+    const std::vector<uint8_t> before(reinterpret_cast<uint8_t*>(api.sort_inventory),
+                                      reinterpret_cast<uint8_t*>(api.sort_inventory) + 64);
+    auto* const spare = spare_code(sort_routine, 0);
+    CHECK(redirect_call(api.sort_inventory_call, spare, reinterpret_cast<const void*>(&test_scan)));
+    int32_t offset;
+    std::memcpy(&offset, api.sort_inventory_call + 1, sizeof offset);
+    CHECK(api.sort_inventory_call[0] == 0xE8 && api.sort_inventory_call + 5 + offset == spare);
+    void* target;
+    std::memcpy(&target, spare + 6, sizeof target);
+    CHECK(spare[0] == 0xFF && spare[1] == 0x25 && target == reinterpret_cast<const void*>(&test_scan));
+    CHECK(std::memcmp(before.data(), reinterpret_cast<const void*>(api.sort_inventory), before.size()) == 0);
+}
+
+void test_subgroups(const Rules& rules, const std::string& csv) {
+    const auto names = ukrainian_names(rules, csv);
+    const auto kind = [&](const char* name, uint8_t category) {
+        return rules.group_name(rules.subgroup(name, category, rules.place(name, category).group));
+    };
+    CHECK(kind("Weapon_T4_1H_Mace_01", kWeapons) == "Maces");
+    CHECK(kind("Weapon_T5_1H_SwordEpic_01", kWeapons) == "Swords");
+    CHECK(kind("Weapon_T5_2H_GreatSword_01", kWeapons) == "Great swords");
+    CHECK(kind("Weapon_T5_2H_GreatAxeEpic_01", kWeapons) == "Great axes");
+    CHECK(kind("Material_T1_Twigs", kMaterials) == "Twigs");
+    CHECK(kind("Material_T1_Charcoal", kMaterials) == "Coal");
+    CHECK(kind("Material_T1_Wood_Logs_Dead", kMaterials) == "Logs");
+    CHECK(kind("Material_T3_Ore_Tin", kMaterials) == "Tin ore");
+    CHECK(kind("Material_T1_Fog_Oil", kMaterials) == "(unmatched)");
+    CHECK(rules.group_name(rules.place("T2_Seedling_Deepforest_Tree_Maple_03", 6).group) == "Seedlings");
+
+    uint32_t next_id = 0;
+    const auto weapons = [&](const char* name, uint32_t count) {
+        std::vector<ChestStack> stacks;
+        const auto group = rules.place(name, kWeapons).group;
+        for (uint32_t i = 0; i < count; ++i) {
+            ++next_id;
+            stacks.push_back({next_id, next_id, 1, 1, group, name, rules.subgroup(name, kWeapons, group), rules.category(group)});
+        }
+        return stacks;
+    };
+    const auto base = [&](uint32_t maces, uint32_t swords) {
+        std::vector<Chest> chests;
+        auto all = weapons("Weapon_T4_1H_Mace_01", maces);
+        const auto more = weapons("Weapon_T1_1H_Sword_01", swords);
+        all.insert(all.end(), more.begin(), more.end());
+        for (uint32_t c = 0; c < 3; ++c) chests.push_back({c + 1, "", {}, {}, true, 24, {}});
+        for (size_t i = 0; i < all.size(); ++i) chests[i % 3].stacks.push_back(all[i]);
+        return chests;
+    };
+    const auto suggested = [](const std::vector<Chest>& chests) {
+        std::multiset<std::string> result;
+        for (const auto& c : chests)
+            if (!c.suggested_name.empty()) result.insert(c.suggested_name);
+        return result;
+    };
+    // Few maces: everything is one chest of weapons.
+    auto chests = base(10, 10);
+    assign_groups(chests, rules, names);
+    CHECK(suggested(chests) == std::multiset<std::string>{"Зброя"});
+    // Enough maces for a whole chest: they get their own, the rest are weapons.
+    chests = base(30, 10);
+    assign_groups(chests, rules, names);
+    CHECK((suggested(chests) == std::multiset<std::string>{"Булави", "Зброя"}));
+    const auto plan = plan_distribution(chests);
+    CHECK(plan.no_space.empty());
+    size_t in_own_chest = 0;
+    for (const auto& c : chests) {
+        if (c.suggested_name != "Булави") continue;
+        for (const auto& s : c.stacks) in_own_chest += s.item_name.find("Mace") != std::string::npos;
+        for (const auto& m : plan.moves) in_own_chest += chests[m.to].id == c.id;
+    }
+    CHECK(in_own_chest == 24);
+    // Weapons for three chests are divided by kinds, and everything finds room.
+    std::vector<Chest> arsenal;
+    for (uint32_t c = 0; c < 4; ++c) arsenal.push_back({c + 1, "", {}, {}, true, 24, {}});
+    size_t dealt = 0;
+    for (const auto& [name, count] : std::initializer_list<std::pair<const char*, uint32_t>>{
+             {"Weapon_T1_1H_Sword_01", 9}, {"Weapon_T1_2H_Daggers_01", 7}, {"Weapon_T1_1H_Axe_01", 8}, {"Weapon_T1_1H_Mace_01", 6},
+             {"Weapon_T1_2H_Bow_01", 10}, {"Weapon_T1_2H_Staff_01", 9}, {"Weapon_T1_1H_Wand_01", 11}, {"Tool_Torch01", 2}}) {
+        for (const auto& s : weapons(name, count)) arsenal[dealt++ % 4].stacks.push_back(s);
+    }
+    assign_groups(arsenal, rules, names);
+    const auto divided = plan_distribution(arsenal);
+    CHECK(divided.no_space.empty());
+    std::map<uint32_t, std::set<size_t>> places;
+    std::vector<size_t> used(4);
+    for (size_t c = 0; c < 4; ++c) used[c] = arsenal[c].stacks.size();
+    for (const auto& m : divided.moves) --used[m.from], ++used[m.to];
+    CHECK(std::count_if(used.begin(), used.end(), [](size_t n) { return n > 0; }) == 3);
+    for (size_t c = 0; c < 4; ++c) {
+        CHECK(used[c] <= 24);
+        if (arsenal[c].spare) continue;
+        CHECK(arsenal[c].suggested_name != "Зброя" && !arsenal[c].groups.empty());
+        for (const auto g : arsenal[c].groups) places[g].insert(c);
+        std::printf("divided: %s\n", arsenal[c].suggested_name.c_str());
+    }
+    CHECK(places.size() == 8);
+
+    // Two chests are enough, the third one is emptied.
+    size_t spare = 0, left_in_spare = 0;
+    for (size_t i = 0; i < chests.size(); ++i) {
+        if (!chests[i].spare) continue;
+        ++spare;
+        left_in_spare = chests[i].stacks.size();
+        for (const auto& m : plan.moves) left_in_spare -= m.from == i;
+    }
+    CHECK(spare == 1 && left_in_spare == 0);
+}
+
+void test_categories(const Rules& rules, const std::string& ini, const std::string& csv) {
+    const auto balance = Balance::parse(ini, rules);
+    const auto names = ChestNames::build(csv, rules, "en-US", [](uint32_t) { return ""; });
+    uint32_t next_id = 0;
+    const auto add = [&](Chest& chest, const char* group_name, uint32_t count) {
+        const auto g = names.groups_in(group_name).at(0);
+        for (uint32_t i = 0; i < count; ++i) {
+            ++next_id;
+            chest.stacks.push_back({next_id, next_id, 1, 1, rules.parent(g), group_name, g < rules.size() ? kNoGroup : g, rules.category(g)});
+        }
+    };
+    const auto empty = [](uint32_t id) { return Chest{id, "", {}, {}, true, 24, {}}; };
+    // One chest: a common category gives the name, otherwise there is none.
+    std::vector<Chest> one = {empty(1)};
+    add(one[0], "Cloth", 5);
+    add(one[0], "Leather", 3);
+    assign_groups(one, rules, names);
+    CHECK(one[0].suggested_name == "Resources");
+    CHECK(names.groups_in("Resources") == std::vector<uint32_t>{rules.category(names.groups_in("Cloth")[0])});
+    one = {empty(1)};
+    add(one[0], "Cloth", 5);
+    add(one[0], "Potions", 3);
+    assign_groups(one, rules, names);
+    CHECK(one[0].assigned && one[0].suggested_name.empty() && one[0].groups.size() == 2);
+    one = {empty(1)};
+    add(one[0], "Potions", 3);
+    assign_groups(one, rules, names);
+    CHECK(one[0].suggested_name == "Potions");
+
+    // Three chests, three categories: each gets its own chest.
+    std::vector<Chest> base = {empty(1), empty(2), empty(3)};
+    for (auto& chest : base) {
+        for (const char* group : {"Cloth", "Leather", "Potions", "Raw food", "Arrows", "Spells"}) add(chest, group, 2);
+    }
+    assign_groups(base, rules, names);
+    std::multiset<std::string> suggested;
+    for (const auto& chest : base) suggested.insert(chest.suggested_name);
+    CHECK((suggested == std::multiset<std::string>{"Ammunition", "Resources", "Supplies"}));
+    CHECK(plan_distribution(base).no_space.empty());
+
+    // One gem joins the chest that is shared anyway, the swords keep their name.
+    base = {empty(1), empty(2)};
+    add(base[0], "Swords", 20);
+    add(base[0], "Weapon gems", 1);
+    add(base[1], "Jewelry", 8);
+    add(base[1], "Armor", 4);
+    assign_groups(base, rules, names);
+    CHECK(base[0].suggested_name == "Swords" || base[0].suggested_name == "Weapons");
+    CHECK(base[1].suggested_name == "Equipment");
+
+    // "Ore" that has to take cloth becomes "Resources", alone it stays "Ore".
+    base = {empty(1)};
+    base[0].name = "Ore";
+    base[0].groups = names.groups_in("Ore");
+    add(base[0], "Ore", 3);
+    auto alone = base;
+    assign_groups(alone, rules, names);
+    CHECK(!alone[0].assigned && alone[0].suggested_name.empty());
+    add(base[0], "Cloth", 3);
+    assign_groups(base, rules, names);
+    CHECK(base[0].suggested_name == "Resources");
+
+    // The same chest with the switches off.
+    base[0].suggested_name.clear();
+    base[0].assigned = false;
+    base[0].groups = names.groups_in("Ore");
+    base.push_back(empty(2));
+    base.push_back(empty(3));
+    base[1].name = "My box";
+    add(base[1], "Cloth", 2);
+    ChestOptions options;
+    options.rename_my_names = false;
+    auto kept = base;
+    assign_groups(kept, rules, names, options);
+    CHECK(!kept[0].assigned && kept[0].groups.size() == 1);
+    CHECK(!kept[1].assigned && !kept[1].spare && kept[1].groups.empty());
+    CHECK(kept[2].suggested_name == "Cloth");
+    CHECK(plan_distribution(kept).moves.size() == 3);  // the cloth from "Ore", nothing from "My box"
+    options = {};
+    options.rename_chests = false;
+    assign_groups(base, rules, names, options);
+    for (const auto& chest : base) CHECK(chest.suggested_name == (chest.assigned ? chest.name : ""));
+
+    // A protected "Ore" has room, but not for other resources: these must get
+    // the second chest instead of being mixed with equipment.
+    base = {empty(1), empty(2), empty(3), empty(4)};
+    base[0].name = "Ore";
+    base[0].groups = names.groups_in("Ore");
+    add(base[0], "Ore", 2);
+    for (const auto& [group, count] : std::initializer_list<std::pair<const char*, uint32_t>>{
+             {"Cloth", 9}, {"Leather", 7}, {"Metal", 6}, {"Plants", 5}, {"Trophies", 3}, {"Jewelry", 12}, {"Tools", 8}, {"Armor", 1}}) {
+        for (uint32_t i = 0; i < count; ++i) add(base[1 + i % 3], group, 1);
+    }
+    options = {};
+    options.rename_my_names = false;
+    assign_groups(base, rules, names, options);
+    for (size_t i = 1; i < base.size(); ++i) CHECK(!base[i].suggested_name.empty());
+    CHECK(!base[0].assigned && plan_distribution(base).no_space.empty());
+
+    // Weapons need two chests, so staves have their own. Tools lie among the
+    // staves, but there is more room next to the rings and they go there.
+    base = {empty(1), empty(2), empty(3)};
+    add(base[0], "Swords", 22);
+    add(base[1], "Staves", 17);
+    add(base[1], "Tools", 5);
+    add(base[1], "Armor", 1);
+    add(base[2], "Jewelry", 13);
+    assign_groups(base, rules, names, {}, balance);
+    CHECK(base[0].suggested_name == "Swords");
+    CHECK(base[1].suggested_name == "Staves");
+    CHECK(base[2].suggested_name == "Equipment");
+    CHECK(plan_distribution(base).no_space.empty());
+
+    // A chest the player named "Resources" takes resources of every kind.
+    base = {empty(1), empty(2)};
+    base[0].name = "Resources";
+    base[0].groups = names.groups_in(base[0].name);
+    add(base[1], "Cloth", 2);
+    add(base[1], "Potions", 6);
+    assign_groups(base, rules, names);
+    CHECK(base[1].suggested_name == "Potions");
+    CHECK(plan_distribution(base).moves.size() == 2);
+}
+
+void test_balance(const Rules& rules, const std::string& ini, const std::string& csv) {
+    const auto names = ChestNames::build(csv, rules, "en-US", [](uint32_t) { return ""; });
+    const auto group = [&](const char* name) { return names.groups_in(name).at(0); };
+    const auto shipped = Balance::parse(ini, rules);
+    CHECK(shipped.affinity(group("Tools"), group("Weapons"), rules) == 20);
+    CHECK(shipped.affinity(group("Staves"), group("Tools"), rules) == 20);  // both ways, and for kinds
+    CHECK(shipped.affinity(group("Cloth"), group("Wood"), rules) == shipped.same_category);
+    CHECK(shipped.affinity(group("Cloth"), group("Potions"), rules) == shipped.other_category);
+    // Every pair in the shipped file is understood.
+    for_each_entry(ini, "[affinity]", [&](std::string_view key, std::string_view value) {
+        for_each_part(value, ",", [&](std::string_view part) {
+            const auto space = part.rfind(' ');
+            const auto a = names.groups_in(key), b = names.groups_in(part.substr(0, space));
+            CHECK(a.size() == 1 && b.size() == 1);
+            if (a.size() == 1 && b.size() == 1) CHECK(std::to_string(shipped.affinity(a[0], b[0], rules)) == part.substr(space + 1));
+        });
+    });
+    const auto odd = Balance::parse("[balance]\nsame_category = x\nshared_chest = 7 ; note\nnamed_chest=99999\n[affinity]\nTools = Nothing 5, Armor, Weapons -10\n", rules);
+    CHECK(odd.same_category == 50 && odd.shared_chest == 7 && odd.named_chest == 1000);
+    CHECK(odd.affinity(group("Tools"), group("Armor"), rules) == 50 && odd.affinity(group("Tools"), group("Weapons"), rules) == -10);
+
+    // The file decides who joins whom.
+    const auto place_of_plants = [&](const char* text) {
+        std::vector<Chest> base;
+        uint32_t id = 0;
+        for (const auto& [name, count] : std::initializer_list<std::pair<const char*, uint32_t>>{{"Cloth", 12}, {"Potions", 12}, {"Plants", 4}}) {
+            if (base.size() < 2) base.push_back({static_cast<uint32_t>(base.size() + 1), "", {}, {}, true, 24, {}});
+            const auto g = group(name);
+            for (uint32_t i = 0; i < count; ++i) base[i % base.size()].stacks.push_back({++id, id, 1, 1, g, name, kNoGroup, rules.category(g)});
+        }
+        assign_groups(base, rules, names, {}, Balance::parse(text, rules));
+        for (const auto& chest : base) {
+            const auto& g = chest.groups;
+            if (std::find(g.begin(), g.end(), group("Plants")) != g.end()) return std::find(g.begin(), g.end(), group("Potions")) != g.end() ? "Potions" : "Cloth";
+        }
+        return "";
+    };
+    CHECK(std::string(place_of_plants("")) == "Cloth");
+    CHECK(std::string(place_of_plants("[affinity]\nPlants = Potions 90\n")) == "Potions");
+}
+
 int g_hook_calls = 0;
 void counting_hook(ItemStack* begin, ItemStack* end, bool) {
     ++g_hook_calls;
@@ -134,7 +720,52 @@ void counting_hook(ItemStack* begin, ItemStack* end, bool) {
 
 // Maps the executable without running it. The untouched routine must agree
 // with sort_like_game, which proves the reverse-engineered layout and order.
-void test_real_game(const char* path) {
+// The real lookup of the game reads texts. With a dump of the real texts of one
+// language it also prints every name in that language.
+void test_real_texts(uint8_t* module, uint8_t* sort_routine, const Rules& rules, const std::string& csv,
+                     const char* texts_path, uint32_t language) {
+    GameText game_text;
+    CHECK(game_text.find(1).empty() && game_text.language().empty());
+    const auto missing = game_text.install(module, spare_code(sort_routine, 1));
+    if (!missing.empty()) std::printf("not found: %s\n", missing.c_str());
+    CHECK(missing.empty());
+
+    struct {
+        uint32_t offset = 8, count = 2;
+        struct {
+            uint32_t id, text_offset, length, zero[3];
+        } tags[2] = {{0x2BE4BAB5, 44, 12, {}}, {0x47FB9299, 32, 2, {}}};
+        char text[16] = "Дерево";
+    } data;
+    std::string dump = texts_path ? read_file(texts_path) : std::string(reinterpret_cast<char*>(&data), sizeof data);
+    uint8_t pool[0x128]{};
+    const uint32_t magic = 0x69691905;
+    const char* const content = dump.data();
+    std::memcpy(pool + 0x18, &magic, 4);
+    std::memcpy(pool + 0xD8, &language, 4);
+    game_text.use_pool(pool);
+    CHECK(game_text.find(0x2BE4BAB5).empty());  // still loading
+    // Drafts of the developers, they must not win over the real text.
+    const std::string draft = std::string(reinterpret_cast<char*>(&data), sizeof data - 16) + "DraftDraftDr";
+    const char* const draft_content = draft.data();
+    std::memcpy(pool + 0x60, &draft_content, 8);
+    CHECK(game_text.find(0x2BE4BAB5) == "DraftDraftDr");
+    std::memcpy(pool + 0x100, &content, 8);
+    CHECK(!game_text.find(0x2BE4BAB5).empty() && game_text.find(0x12345).empty());
+    if (!texts_path) CHECK(game_text.find(0x2BE4BAB5) == "Дерево" && game_text.language() == "uk-UA");
+    const auto names = ChestNames::build(csv, rules, game_text.language(), [&](uint32_t id) { return game_text.find(id); });
+    for (uint32_t g = 0; g < rules.total(); ++g) {
+        CHECK(names.groups_in(names.display_name(g)) == std::vector<uint32_t>{g});
+        if (texts_path) std::printf("NAME %s\t%s\n", std::string(rules.group_name(g)).c_str(), names.display_name(g).c_str());
+    }
+    pool[0x18] ^= 1;
+    CHECK(game_text.find(0x2BE4BAB5).empty() && game_text.language().empty());
+    game_text.use_pool(reinterpret_cast<void*>(0xDEAD0000DEADull));
+    CHECK(game_text.find(0x2BE4BAB5).empty() && game_text.language().empty());
+    game_text.use_pool(nullptr);
+}
+
+void test_real_game(const char* path, const Rules& rules, const std::string& csv, const char* texts, uint32_t language) {
     auto* const module =
         reinterpret_cast<uint8_t*>(LoadLibraryExA(path, nullptr, DONT_RESOLVE_DLL_REFERENCES));
     CHECK(module != nullptr);
@@ -164,6 +795,11 @@ void test_real_game(const char* path) {
     routine(by_hook.data(), by_hook.data() + by_hook.size(), false);
     CHECK(g_hook_calls == 1);
     CHECK(std::memcmp(by_game.data(), by_hook.data(), bytes) == 0);
+    test_real_lookups(module, target, rules, csv);
+    test_real_texts(module, target, rules, csv, texts, language);
+    // The jump placed inside the dead routine must not break its replacement.
+    routine(by_hook.data(), by_hook.data() + by_hook.size(), false);
+    CHECK(g_hook_calls == 2);
 }
 
 // CSV from tools/dump_items.py: item_id,category,name
@@ -184,7 +820,9 @@ void classify(const Rules& rules, const char* path) {
 
 int main(int argc, char** argv) {
     if (argc < 2) return 2;
-    const auto rules = Rules::parse(read_file(argv[1]));
+    const auto ini = read_file(argv[1]);
+    const auto rules = Rules::parse(ini);
+    const auto csv = read_file((std::filesystem::path(argv[1]).parent_path() / "chest-names.csv").string().c_str());
     if (argc == 4 && std::string(argv[2]) == "--classify") {
         classify(rules, argv[3]);
         return 0;
@@ -195,7 +833,16 @@ int main(int argc, char** argv) {
     test_default_config(rules);
     test_order(rules);
     test_unreadable_names(rules);
-    if (argc == 3) test_real_game(argv[2]);
+    test_csv();
+    test_chest_names(rules, ini, csv);
+    test_plan();
+    test_assign_groups(rules, ini, csv);
+    test_subgroups(rules, csv);
+    test_categories(rules, ini, csv);
+    test_balance(rules, ini, csv);
+    test_scan();
+    if (argc == 3) test_real_game(argv[2], rules, csv, nullptr, 34);
+    if (argc == 5) test_real_game(argv[2], rules, csv, argv[3], static_cast<uint32_t>(std::stoi(argv[4])));
     std::printf(g_failures ? "%d checks failed\n" : "all tests passed\n", g_failures);
     return g_failures != 0;
 }

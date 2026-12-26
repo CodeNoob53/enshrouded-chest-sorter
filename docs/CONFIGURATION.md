@@ -1,0 +1,144 @@
+# Configuration
+
+**English** · [Українська](CONFIGURATION.uk.md) · [Back to the readme](../README.md)
+
+Both files are in the `plugins` folder. The mod reads them again on every sort:
+save the file, press Sort, look at the result.
+
+- [Switches](#switches)
+- [Groups](#groups)
+- [Subgroups](#subgroups)
+- [Categories](#categories)
+- [How a chest gets its name](#how-a-chest-gets-its-name)
+- [Balance](#balance)
+- [Names and translations](#names-and-translations)
+- [Leaving a chest out](#leaving-a-chest-out)
+
+Text after `;` is a comment. Group names in `chest-sorter.ini` are always
+English, whatever language you play in.
+
+## Switches
+
+Section `[chests]`, `1` is yes and `0` is no.
+
+| Option | `1` | `0` |
+| --- | --- | --- |
+| `log_plan` | write the plan to the log | no plan, only ordinary sorting |
+| `assign` | the mod decides what each chest is for | only chests named after a group take part |
+| `rename_chests` | the plan may give names to chests | it never does |
+| `rename_my_names` | it may also replace a name a chest already has | such a name stays |
+
+With `rename_my_names = 0` a chest called `Ore` takes nothing but ore, and a
+chest with a name that is not a group is left alone.
+
+## Groups
+
+Section `[groups]`. The order of the lines is the order inside a chest. An item
+belongs to the first line that matches it.
+
+```ini
+[groups]
+Ore   = Material_*_Ore_*, Material_*_Ore
+Metal = Material_*_Bar, Material_*_Bars
+Tools = @Tools, Key_*
+```
+
+| Pattern | Matches |
+| --- | --- |
+| `*` | any text |
+| `?` | any single character |
+| `@Name` | a category of the game, like `@Weapons` |
+
+Patterns use the internal names of items. To list them for your copy of the game
+(Python 3.14 or newer):
+
+```
+python tools/dump_items.py "<game folder>" items.csv
+```
+
+## Subgroups
+
+Section `[subgroups]`: a narrower kind inside a group.
+
+```ini
+[subgroups]
+Maces = Weapons: *_Mace*
+Twigs = Wood: *_Twigs
+```
+
+A subgroup stays with its group until it fills a whole chest. Then it gets a
+chest of its own: `Maces` instead of `Weapons`.
+
+A group that needs several chests is divided by its subgroups: `Swords, Axes` in
+one, `Bows, Wands` in another.
+
+## Categories
+
+Section `[categories]`: groups that belong together.
+
+```ini
+[categories]
+Supplies = Potions, Consumables, Cooked food, Raw food
+```
+
+If there are more groups than chests, groups of one category share a chest.
+
+## How a chest gets its name
+
+| In the chest | Name |
+| --- | --- |
+| one group | `Ore` |
+| one subgroup that fills it | `Staves` |
+| several kinds of one group | `Swords, Axes` |
+| several groups of one category | `Supplies` |
+| groups with nothing in common | none |
+
+## Balance
+
+When a group has to share a chest, every chest with enough room gets points and
+the group goes where there are most. It is not a chance: the same chests always
+give the same plan.
+
+Section `[affinity]` says how well two groups go together, from 0 to 100. A pair
+has to be written only once, and subgroups work too.
+
+```ini
+[affinity]
+Tools = Jewelry 80, Armor 80, Weapons 20
+```
+
+Section `[balance]` has the general points.
+
+| Option | Default | Counts when |
+| --- | --- | --- |
+| `same_category` | 50 | the groups are of one category and `[affinity]` does not mention them |
+| `other_category` | 0 | the same, but the categories differ |
+| `shared_chest` | 30 | the chest is shared by several groups anyway |
+| `already_there` | 10 | the group already lies there |
+| `named_chest` | -40 | the chest already has the name of a group |
+
+## Names and translations
+
+A name is taken from the first place that has one:
+
+1. the column of your language in `chest-names.csv`,
+2. the texts of the game, in the language you play in,
+3. the column `en`.
+
+```csv
+group,game text,en,uk
+Ore,,Ore,Руда
+Bows,0xF70DB6CB,Bows,
+```
+
+To add a language, add a column such as `de` or `pt-BR`. Fill in only what you
+want to change. The game has no text of its own for about a dozen groups, like
+`Ore` or `Metal`: these are English until you translate them.
+
+Save the file as UTF-8. The columns can be separated by commas, semicolons or
+tabs.
+
+## Leaving a chest out
+
+Switch off deposits from the Quick Stack Station for that chest in the game. The
+mod respects this switch.

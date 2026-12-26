@@ -5,6 +5,35 @@ project follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+Game revision 1326332 (Steam build 27410447). The plan was checked in a running
+single-player game with 12 magic chests.
+
+### Added
+
+- Trial of sorting between magic chests: sorting a magic chest inside a base
+  writes a plan to `chest-sorter.log`. Every group is gathered in one chest and
+  the chest gets its name. Nothing is moved or renamed yet.
+- Subgroups such as maces, bows, twigs or iron ore. One that fills a whole
+  chest gets a chest with its own name.
+- Categories such as supplies or resources name a chest that several groups
+  share. A chest without a common category gets no name.
+- `[balance]` and `[affinity]` sections: points that decide which groups share a
+  chest.
+- `[chests]`, `[subgroups]` and `[categories]` sections in `chest-sorter.ini`.
+- Names of groups in the language of the game, taken from its own texts.
+  `chest-names.csv` fills the gaps and holds custom names and translations.
+
+### Fixed
+
+- Seedlings are a group of their own again, they were sorted as furniture.
+
+### Changed
+
+- The mod is now an ASI plugin, `plugins/chest-sorter.asi`, and needs Ultimate
+  ASI Loader. It no longer replaces `dinput8.dll` itself.
+- `chest-sorter.log` keeps earlier runs and shows the time. It starts over at 1 MB.
+- Every build between releases has its own version, like `0.2.0-dev.5+1a2b3c4`.
+
 ## [0.1.0] - 2026-12-25
 
 Game revision 1326332 (Steam build 27410447). Not yet verified in a running game.

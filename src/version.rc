@@ -14,8 +14,8 @@ BEGIN
       VALUE "FileDescription", "Enshrouded Chest Sorter"
       VALUE "ProductName", "Enshrouded Chest Sorter"
       VALUE "FileVersion", MOD_VERSION
-      VALUE "ProductVersion", MOD_VERSION "+" MOD_COMMIT
-      VALUE "OriginalFilename", "dinput8.dll"
+      VALUE "ProductVersion", MOD_FULL_VERSION
+      VALUE "OriginalFilename", "chest-sorter.asi"
     END
   END
   BLOCK "VarFileInfo"
