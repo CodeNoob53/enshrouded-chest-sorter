@@ -31,11 +31,21 @@ materials share one category, so a chest full of them ends up in a random order.
 
 ## Installation
 
+The mod is a plugin and does not start on its own. It **needs
+[Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)**, a
+separate free program that loads plugins into the game.
+
+| File | Belongs to | What it does |
+| --- | --- | --- |
+| `dinput8.dll` | **Ultimate ASI Loader** | the game picks it up on start, and it loads the plugins from the `plugins` folder |
+| `plugins\chest-sorter.asi` | **this mod** | sorts the chests |
+
 1. Close the game and [back up your saves](#where-are-my-saves).
-2. Download `Ultimate-ASI-Loader_x64.zip` from
-   [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases)
-   and put its `dinput8.dll` next to `enshrouded.exe`.
-3. Download the mod from
+2. **The loader.** Get `Ultimate-ASI-Loader_x64.zip` from
+   [its page](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases)
+   and put the `dinput8.dll` from it next to `enshrouded.exe`. Skip this step if you
+   already have it for other mods.
+3. **The mod.** Get the archive from
    [Releases](https://github.com/CodeNoob53/enshrouded-chest-sorter/releases)
    and put its `plugins` folder there too.
 
@@ -49,10 +59,16 @@ Enshrouded\
    └─ chest-names.csv      names and translations
 ```
 
-**Update from 0.1.0:** that version was a `dinput8.dll` itself. Replace it with
+> [!NOTE]
+> The mod does not contain a `dinput8.dll` and does not replace one. No file of the
+> game is changed either: `dinput8.dll` is a part of Windows, not of the game. The
+> loader only takes its place in the game folder and passes the calls on to the
+> real one.
+
+**Update from 0.1.0:** only that version was a `dinput8.dll` itself. Replace it with
 the loader and delete the old `chest-sorter.ini` next to the game.
 
-**Uninstall:** delete `chest-sorter.asi`.
+**Uninstall:** delete `plugins\chest-sorter.asi`. The loader can stay for other mods.
 
 ## Usage
 
@@ -113,9 +129,11 @@ itself off and says so in the log.
 
 ### Does it work with other mods?
 
-It is an ordinary ASI plugin and shares the loader with others. If another mod
-already uses `dinput8.dll`, the loader also works under other names, see its
-readme.
+- **Plugins, `.asi` files:** yes. They all sit in `plugins` and one loader loads
+  them all.
+- **A mod that is a `dinput8.dll` itself:** it takes the place of the loader. Rename
+  the file of that mod to `dinput8Hooked.dll` and put the `dinput8.dll` of the loader
+  next to it. The loader starts both that mod and the plugins.
 
 ## Compatibility
 
