@@ -24,8 +24,17 @@ public:
         make_map(items_ + 0x38, 4);
         // The table of strings keeps the same map with 64-bit keys at +190h.
         make_map(strings_ + 0x190, 8);
+        put(strings_, 0x1E0, static_cast<uint32_t>(kCapacity / 2));  // grow above this
+        // The texts themselves lie in a pool.
+        put(strings_, 0x1E8, block(kMaxNames * kNodeSize));
+        put(strings_, 0x210, kMaxNames);
+        put(strings_, 0x214, kNodeSize);
 
         put(state_, 0x58, strings_);
+        // The server is another object, it owns the state.
+        put(server_, 0x58, strings_);
+        put(server_, 0x1D0, server_world_);
+        put(server_, 0x1D8, state_);
         put(state_, 0x1D8, items_);
         put(state_, 0x2B0, bases_);
         uint8_t* const players = state_ + 0x498;
@@ -53,6 +62,7 @@ public:
     void* ecs() { return ecs_; }
     uint8_t* action() { return action_; }
     uint8_t* server_state() { return state_; }
+    uint8_t* server() { return server_; }
     void open(uint32_t id) { put(input_, 0x74, id); }
     void move_player_out() { put(state_ + 0x498, (kPlayer - 1) * 0xA0 + 0x9D, uint8_t{0}); }
 
@@ -67,6 +77,39 @@ public:
     }
 
     void add_item(uint32_t id, const uint8_t* info) { add(items_ + 0x38, id, info, id); }
+
+    // What the message handler of the game needs to find the name of an entity.
+    void set_name_type(uint32_t type) {
+        auto* const types = block(0x100);
+        auto* const map = types + 0x88;
+        make_map(map, 4);
+        const uint64_t slot = type % kCapacity;
+        get<uint8_t*>(map, 0x08)[slot / 8] |= static_cast<uint8_t>(1 << slot % 8);
+        put(get<uint8_t*>(map, 0x28), slot * 4, type);
+        put(get<uint8_t*>(map, 0x40), slot * 2, static_cast<uint16_t>(0x130 / 8));
+        put(map, 0x54, uint32_t{1});
+        put(world_, 0, types);
+    }
+
+    // The game makes this change in its own memory layout, the test only needs the result.
+    void add_name(uint32_t id, uint64_t string_id) { put(component(entities_.at(id), 0x130, 8), 0, string_id); }
+
+    uint32_t name_count() const { return get<uint32_t>(strings_, 0x200); }
+    void set_name_count(uint32_t count) { put(strings_, 0x200, count); }
+    // How many chests have this name, 0 if it is not in the table.
+    uint32_t name_uses(const std::string& name) const {
+        const auto* const nodes = get<const uint8_t*>(strings_, 0x1E8);
+        uint32_t uses = 0;
+        for (uint32_t i = 0; i < get<uint32_t>(strings_, 0x218); ++i) {
+            const auto* const node = nodes + i * kNodeSize;
+            const auto uses_here = get<uint32_t>(node, 0x138);
+            if (uses_here && get<uint64_t>(node, 0x20) == name.size() &&
+                std::memcmp(get<const char*>(node, 0x18), name.data(), name.size()) == 0) {
+                uses += uses_here;
+            }
+        }
+        return uses;
+    }
 
     void forget_names() { put(strings_, 0x1E4, uint32_t{0}); }
 
@@ -101,11 +144,16 @@ public:
         if (!name.empty()) {
             const uint64_t string_id = 0xABC00000000ull + id;
             put(component(chest, 0x130, 8), 0, string_id);
-            auto* const text = block(name.size() + 1);
-            std::memcpy(text, name.data(), name.size());
-            auto* const node = block(0x28);
-            put(node, 0x18, text);
+            const auto used = get<uint32_t>(strings_, 0x218);
+            auto* const node = get<uint8_t*>(strings_, 0x1E8) + used * kNodeSize;
+            put(strings_, 0x200, used + 1);
+            put(strings_, 0x218, used + 1);
+            std::memcpy(node + 0x38, name.data(), name.size());
+            put(node, 0x10, string_id);
+            put(node, 0x18, node + 0x38);
             put(node, 0x20, static_cast<uint64_t>(name.size()));
+            put(node, 0x28, uint64_t{0x100});
+            put(node, 0x138, uint32_t{1});
             add(strings_ + 0x190, string_id, node, string_id & 0xFFFFFFFF);
         }
         if (in_base) {
@@ -117,6 +165,7 @@ public:
 
 private:
     static constexpr uint64_t kCapacity = 4096;
+    static constexpr uint32_t kMaxNames = 1024, kNodeSize = 0x140;
 
     template <class T>
     static void put(uint8_t* base, size_t offset, T value) {
@@ -198,11 +247,13 @@ private:
     uint8_t* const ecs_ = block(0x10);
     uint8_t* const system_ = block(0x900);
     uint8_t* const rows_ = block(0x20);
-    uint8_t* const world_ = block(0x200);
+    uint8_t* const server_world_ = block(0xE195C0 + 0x200);
+    uint8_t* const world_ = server_world_ + 0xE195C0;
     uint8_t* const items_ = block(0x100);
-    uint8_t* const strings_ = block(0x200);
+    uint8_t* const strings_ = block(0x240);
     uint8_t* const bases_ = block(0x200);
-    uint8_t* const state_ = block(0x1000);
+    uint8_t* const state_ = block(0xEA0);
+    uint8_t* const server_ = block(0x2300);
     uint8_t* const action_ = block(0x1B8);
     uint8_t* const input_ = block(0x100);
 };

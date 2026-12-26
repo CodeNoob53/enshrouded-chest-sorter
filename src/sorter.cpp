@@ -31,6 +31,7 @@ bool read_blob_string(const uint8_t* field, const char*& data, uint32_t& length)
 
 struct Entry {
     Placement place;
+    uint32_t kind;
     uint32_t tier;
     std::string_view name;
     ItemStack stack;
@@ -50,13 +51,24 @@ void sort_by_rules(ItemStack* begin, ItemStack* end, const Rules& rules) {
     entries.reserve(static_cast<size_t>(end - begin));
     for (auto* it = begin; it != end; ++it) {
         const auto name = debug_name(it->info);
-        entries.push_back({rules.place(name, it->info[item_info::kCategory]), tier_of(name), name, *it});
+        const auto category = it->info[item_info::kCategory];
+        const auto place = rules.place(name, category);
+        entries.push_back({place, rules.subgroup(name, category, place.group), tier_of(name), name, *it});
     }
     std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
-        return std::tie(a.place.group, a.place.pattern, a.tier, a.name, a.stack.item_id, b.stack.amount) <
-               std::tie(b.place.group, b.place.pattern, b.tier, b.name, b.stack.item_id, a.stack.amount);
+        return std::tie(a.place.group, a.kind, a.place.pattern, a.tier, a.name, a.stack.item_id, b.stack.amount) <
+               std::tie(b.place.group, b.kind, b.place.pattern, b.tier, b.name, b.stack.item_id, a.stack.amount);
     });
     for (const auto& entry : entries) *begin++ = entry.stack;
+}
+
+bool is_sorted_by_rules(std::span<const ItemStack> stacks, const Rules& rules) {
+    if (std::any_of(stacks.begin(), stacks.end(), [](const ItemStack& s) { return !s.info; })) return true;
+    std::vector<ItemStack> sorted(stacks.begin(), stacks.end());
+    sort_by_rules(sorted.data(), sorted.data() + sorted.size(), rules);
+    return std::equal(stacks.begin(), stacks.end(), sorted.begin(), [](const ItemStack& a, const ItemStack& b) {
+        return a.item_id == b.item_id && a.instance_id == b.instance_id && a.amount == b.amount;
+    });
 }
 
 void sort_like_game(ItemStack* begin, ItemStack* end) noexcept {

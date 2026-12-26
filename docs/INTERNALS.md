@@ -69,7 +69,7 @@ the field, then a 32-bit length. It holds names like `Material_T4_Iron_Bar`.
    required, otherwise nothing is patched.
 3. The first 14 bytes of the routine become a jump to the replacement. The
    original is replaced completely, so no trampoline is needed.
-4. The replacement orders stacks by group, pattern, tier, name, id and amount.
+4. The replacement orders stacks by group, subgroup, pattern, tier, name, id and amount.
    Stacks of one item always stay adjacent because the game merges neighbours.
 
 If the rules are missing or sorting fails, the game's own order is used.
@@ -115,8 +115,8 @@ Items are moved by the inventory transactions of the game: construct, begin, tak
 put, then commit or discard, and destroy. All of them are found by signature. If one
 is missing, moving is off and the plan is still written.
 
-1. Incomplete stacks of one item in one chest are merged first, by letting the game
-   sort that chest: `sortInventory` gets a copy of its parameters with another target.
+1. Chests with several incomplete stacks of one item, or not in the order of the rules,
+   are sorted first by the game itself: `sortInventory` gets a copy of its parameters with another target.
 2. All stacks of a part of the plan are taken, then put, so two full chests can swap.
    If one step fails, the whole transaction is discarded.
 3. A transaction holds 500 steps. A longer plan is divided into parts. The moves are
@@ -127,6 +127,34 @@ is missing, moving is off and the plan is still written.
 
 Weapons and other items with a state of their own keep it: the commit of the game
 updates where they are.
+
+## Naming chests
+
+The name of a chest is the component `CustomPlayerString`: the id of a text in
+`CustomPlayerStringsSystem`. The id is the FNV-1a hash (64 bits) of the text, and the
+table counts how many entities use each text. It has room for 1024 texts of up to 256
+bytes in UTF-8.
+
+When a player types a name, the server gets a `CustomPlayerStringClientMessage` with the
+entity and the text. Its handler is `0x140E825A0`, called once per tick:
+
+1. `0x1409B9D20` finds the component of the entity.
+2. `0x140E8FA80` lets go of the old text, adds the new one and returns its id. An
+   empty text has the id 0.
+3. The id is written into the component. An entity without one gets it from
+   `0x140967600`.
+
+The mod does the same steps with the same functions. The sort handler runs as one of
+many systems and must not change the table, so it only leaves a list of names. The only
+call of the message handler goes through the mod, which gives the waiting names right
+after it. The handler gets the server object, not the state with `BasicPlayerInfos`: the
+server owns that state at `+0x1D8`, the world at `+0x1D0` and the table at `+0x58`. From there on they are ordinary names: the game sends new texts to the players
+and saves them with the world.
+
+The full message handler is found by signature, and the other functions are taken from
+its calls. If anything differs, renaming is off and the rest works. The mod stops at 1000
+texts, because a full table lets go of the old text before it refuses the new one. Every
+name is read back; if one is not kept, renaming is off until the next start.
 
 ## Texts of the game
 
@@ -152,6 +180,7 @@ crafting menu and to item names.
 | `game_text.*`, `chest_names.*` | names of chests |
 | `balance.*`, `plan.*`, `base_plan.*` | who shares a chest, what goes where |
 | `transfer.*` | moves the items and checks the result |
+| `rename.*` | gives names to the chests |
 | `report.*` | the plan as text for the log |
 
 ## After a game update

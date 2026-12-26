@@ -10,7 +10,6 @@
 
 namespace {
 
-constexpr size_t kMaxNameLength = 50;  // characters
 
 bool has(const std::vector<uint32_t>& groups, uint32_t group) {
     return std::find(groups.begin(), groups.end(), group) != groups.end();
@@ -136,21 +135,15 @@ bool find_ring(const std::vector<Chest>& chests, const std::vector<Move>& stuck,
     return false;
 }
 
-// "Swords, Axes" for kinds of one group, the category for several groups, and
-// nothing if the groups have nothing in common.
+// "Swords" for one kind, "Weapons" for several kinds of a group, the category for
+// several groups, and nothing if the groups have nothing in common.
 std::string name_for(const std::vector<uint32_t>& groups, const Rules& rules, const ChestNames& names) {
     if (groups.empty()) return {};
     const auto all = [&](auto level) {
         return std::all_of(groups.begin(), groups.end(), [&](uint32_t g) { return level(g) == level(groups[0]); });
     };
-    if (all([&](uint32_t g) { return rules.parent(g); })) {
-        std::string name;
-        for (const auto g : groups) name += (name.empty() ? "" : ", ") + names.display_name(g);
-        const auto length = std::count_if(name.begin(), name.end(), [](char c) { return (c & 0xC0) != 0x80; });
-        return groups.size() == 1 || static_cast<size_t>(length) <= kMaxNameLength
-                   ? name
-                   : names.display_name(rules.parent(groups[0]));
-    }
+    if (groups.size() == 1) return names.display_name(groups[0]);
+    if (all([&](uint32_t g) { return rules.parent(g); })) return names.display_name(rules.parent(groups[0]));
     const auto category = rules.category(groups[0]);
     return category != kNoGroup && all([&](uint32_t g) { return rules.category(g); }) ? names.display_name(category)
                                                                                     : std::string();

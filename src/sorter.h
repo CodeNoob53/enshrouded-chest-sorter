@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 #include "rules.h"
@@ -30,6 +31,9 @@ std::string_view debug_name(const uint8_t* info);
 // Sorts by the rules. Stacks of one item always stay adjacent, largest first:
 // the game merges neighbouring stacks right after sorting.
 void sort_by_rules(ItemStack* begin, ItemStack* end, const Rules& rules);
+
+// False if sorting would change something. Stacks nobody can describe are left alone.
+bool is_sorted_by_rules(std::span<const ItemStack> stacks, const Rules& rules);
 
 // The order the game itself uses. Does not allocate.
 void sort_like_game(ItemStack* begin, ItemStack* end) noexcept;

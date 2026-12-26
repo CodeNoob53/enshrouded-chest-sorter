@@ -13,9 +13,10 @@ shares them out between all magic chests of your base.
 ![Three mixed chests become three chests with one kind of items each](docs/images/plan.svg)
 
 > [!IMPORTANT]
-> Moving items **between** chests, shown above, is off until you switch it on:
-> set `move_items = 1` in `chest-sorter.ini`. Without it the mod only writes the
-> plan to a log. Names for the chests are only written to the log so far.
+> Moving items **between** chests, shown above, and naming them is off until you
+> switch it on: set `move_items = 1` in `chest-sorter.ini`. Without it the mod only
+> writes the plan to a log. With it, the names you gave to magic chests are replaced
+> or removed; `rename_my_names = 0` keeps them.
 
 ## Features
 
@@ -23,9 +24,8 @@ shares them out between all magic chests of your base.
 | --- | --- |
 | Sort a chest or the backpack by groups: ore, bars, cooked food, potions… | works |
 | One press sorts all magic chests of the base: every group goes to its chest | works, off by default |
-| Names of chests in the language you play in | preview, log only |
+| Chests get their names in the game, in the language you play in | works, comes with moving |
 | Your own groups, names, translations and balance in text files | works |
-| Renaming the chests in the game | [planned](https://github.com/users/CodeNoob53/projects/2) |
 
 The game itself sorts by category, rarity and item number. Nearly all crafting
 materials share one category, so a chest full of them ends up in a random order.
@@ -66,6 +66,9 @@ Enshrouded\
 > loader only takes its place in the game folder and passes the calls on to the
 > real one.
 
+**Update from 0.3.0:** replace `chest-sorter.asi`, your settings keep working. With
+`move_items = 1` the mod now also names the chests, see `rename_my_names` above.
+
 **Update from 0.2.0:** replace all three files in `plugins`. The groups have
 changed, so carry your own settings over to the new `chest-sorter.ini` by hand.
 
@@ -86,6 +89,9 @@ of the base:
    gets one of its own, small groups share one with groups that suit them.
 3. With `move_items = 1` it moves what lies in the wrong chest. The rest stays
    where it is, so a second press moves nothing.
+4. It puts all these chests in order and names each one after what lies in it:
+   `Potions`, `Weapons`, `Supplies`. A chest whose groups have nothing in common has
+   no name.
 
 All chests are equal: the names you gave them do not matter. What was done is in
 `plugins\chest-sorter.log`:
@@ -103,6 +109,10 @@ MOVED:
     from chest 2 (Copper ore, Bandage):
         Bandage × 4
 Checked: the chests hold what they should, nothing is missing.
+RENAMED:
+    Chest 1, no name → "Supplies"
+    Chest 2, "my box" → "Ore"
+    Chest 3, no name → "Potions"
 ```
 
 ## Settings
@@ -115,6 +125,7 @@ no need to restart the game.
 | change the groups or their order | `[groups]` in `chest-sorter.ini` |
 | move items between chests | `move_items = 1` |
 | keep the names I gave to chests | `rename_my_names = 0` |
+| not have any chest renamed | `rename_chests = 0` |
 | decide which groups share a chest | `[affinity]` |
 | translate or rename a group | `chest-names.csv` |
 | not write the plan to the log | `log_plan = 0` |
@@ -160,6 +171,7 @@ itself off and says so in the log.
 
 | Mod | Game revision | Steam build | Checked |
 | --- | --- | --- | --- |
+| 0.4.0 | 1326332 | 27410447 | in the game, single-player, 13 magic chests, names stay after a restart |
 | 0.3.0 | 1326332 | 27410447 | in the game, single-player, 13 magic chests, items moved |
 | 0.2.0 | 1326332 | 27410447 | in the game, single-player, plan only |
 | 0.1.0 | 1326332 | 27410447 | tests on the executable only |

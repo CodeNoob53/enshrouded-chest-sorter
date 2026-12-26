@@ -5,6 +5,26 @@ project follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+Game revision 1326332 (Steam build 27410447). The names were checked in a running
+single-player game with 13 magic chests, also after a restart, not in multiplayer.
+
+### Added
+
+- The chests get their names in the game: after moving, each one is called after what
+  lies in it. A chest whose groups have nothing in common loses its name. The game
+  itself keeps the names, so they are saved and sent to the other players. The log
+  tells every old and new name. `rename_my_names = 0` keeps the names you gave,
+  `rename_chests = 0` changes none.
+
+### Changed
+
+- Kinds of a group lie together inside a chest: all maces, then all bows, whatever
+  their tiers are.
+- One press puts every magic chest of the base in order, not only the opened one and
+  those that got something. Needs `move_items = 1`.
+- A chest with several kinds of one group is named after the group, `Weapons` instead of
+  `Wands, Bows, Maces`.
+
 ## [0.3.0] - 2026-12-26
 
 Game revision 1326332 (Steam build 27410447). Moving was checked in a running
