@@ -33,6 +33,7 @@ baseline, `+` is better and `-` is worse.
 | again | stacks that move once more when Sort is pressed two more times |
 | nameless | chests with groups of different categories |
 | scattered | how many chests more than needed hold a group |
+| misnamed | stacks in a chest whose name, given by the player, promises something else |
 | groups/chest | groups in one chest on average |
 
 After every press the bench compares all items with the start. If one is lost
