@@ -194,7 +194,10 @@ bool exchange(std::vector<Chest>& chests, const std::vector<Move>& waiting, Pass
 
 void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names,
                    const ChestOptions& options, const Balance& balance) {
-    const bool may_rename = options.can_rename && options.rename_my_names;
+    // A name says nothing about what a chest is for, unless the player protects it.
+    if (options.rename_my_names) {
+        for (auto& chest : chests) chest.groups.clear();
+    }
     std::vector<const Chest*> taking_part;
     std::vector<size_t> open;  // chests that need groups
     std::vector<char> named(rules.total());
@@ -225,7 +228,6 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
         rests[s] = rest;
     }
 
-    // A name must stay true: "Ore" that also has to take cloth is "Resources".
     std::vector<size_t> groups_by_name;
     for (const auto& chest : chests) groups_by_name.push_back(chest.groups.size());
 
@@ -317,9 +319,9 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
             return g >= rules.subgroups_end() || rules.parent(g) != rules.parent(groups[0]);
         });
     };
-    // A chest with a name: "Resources" takes all resources, "Wood" only wood.
+    // A protected chest: "Resources" takes all resources, "Wood" only wood.
     const auto may_take = [&](size_t chest, uint32_t group) {
-        return may_rename || (rules.category(group) != kNoGroup && has(chests[chest].groups, rules.category(group)));
+        return rules.category(group) != kNoGroup && has(chests[chest].groups, rules.category(group));
     };
     const auto take = [&](size_t chest, uint32_t group) {
         if (!has(chests[chest].groups, group)) chests[chest].groups.push_back(group);
@@ -382,7 +384,6 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
             int score = groups.empty() ? balance.same_category : INT_MAX;
             for (const auto g : groups) score = std::min(score, balance.affinity(g, group, rules));
             if (shared(groups)) score += balance.shared_chest;
-            if (!is_open) score += balance.named_chest;
             const auto held = std::min(content[i][group], *largest);
             score += balance.already_there * static_cast<int>(held) / static_cast<int>(*largest);
             const Rank rank{room[i] < *largest, -score, ~room[i], i};

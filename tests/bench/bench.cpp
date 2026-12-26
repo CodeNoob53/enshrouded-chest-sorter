@@ -3,7 +3,7 @@
 //
 //   sorter_bench <enshrouded.exe> <game-data> <config> <bases.ini> [options]
 //     --language 34           language of the item names, 1 English, 34 Ukrainian
-//     --try "named_chest=-40" the same with another setting of [balance] or
+//     --try "shared_chest=0" the same with another setting of [balance] or
 //                             [affinity]; "Tools=Armor 90, Weapons 5; same_category=60"
 //                             changes several. Can be repeated.
 //     --show "First days"     prints this base before and after
@@ -221,7 +221,7 @@ struct Setup {
     ChestOptions options;
 };
 
-// "named_chest=-40; Tools=Armor 90" as lines of the ini file. Later lines win.
+// "shared_chest=0; Tools=Armor 90" as lines of the ini file. Later lines win.
 std::string with_changes(std::string ini, const std::string& changes) {
     for_each_part(changes, ";", [&](std::string_view part) {
         const auto key = trim(part.substr(0, part.find('=')));
@@ -243,7 +243,7 @@ constexpr Metric kMetrics[] = {
     {"moved", "moved", "перенесено"},           {"stuck", "no space", "не влізло"},
     {"foreign", "foreign", "чужих"},            {"again", "again", "вдруге"},
     {"nameless", "nameless", "без назви"},      {"scattered", "scattered", "розкидано"},
-    {"misnamed", "misnamed", "не за назвою"},   {"kinds", "groups/chest", "груп/ящик"},
+    {"kinds", "groups/chest", "груп/ящик"},
 };
 using Result = std::map<std::string, double>;
 
@@ -338,7 +338,6 @@ struct Bench {
                 now[i].assigned = chests[i].assigned;
             }
             measure(now, setup.rules, result);
-            result["misnamed"] = count_misnamed(now, names);
             if (show) {
                 std::printf("%s\n", report(chests, {done.moved, plan.no_space}, names, ukrainian, true).c_str());
                 std::printf("\n%s\n", ukrainian ? "СТАЛО:" : "NOW:");
@@ -347,17 +346,6 @@ struct Bench {
             }
         }
         return result;
-    }
-
-    // Stacks in a chest with a name of the player that promises something else.
-    static double count_misnamed(const std::vector<Chest>& chests, const ChestNames& names) {
-        double count = 0;
-        for (const auto& chest : chests) {
-            const auto promised = names.groups_in(chest.name);
-            const auto has = [&](uint32_t g) { return std::find(promised.begin(), promised.end(), g) != promised.end(); };
-            for (const auto& s : chest.stacks) count += !promised.empty() && !has(s.group) && !has(s.subgroup) && !has(s.category);
-        }
-        return count;
     }
 
     static void measure(const std::vector<Chest>& chests, const Rules& rules, Result& result) {

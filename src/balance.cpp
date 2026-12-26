@@ -32,7 +32,6 @@ Balance Balance::parse(std::string_view ini, const Rules& rules) {
         if (key == "other_category") read_number(value, balance.other_category);
         if (key == "shared_chest") read_number(value, balance.shared_chest);
         if (key == "already_there") read_number(value, balance.already_there);
-        if (key == "named_chest") read_number(value, balance.named_chest);
     });
     // Tools = Armor 80, Weapons 20
     for_each_entry(ini, "[affinity]", [&](std::string_view key, std::string_view value) {

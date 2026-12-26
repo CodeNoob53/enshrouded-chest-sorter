@@ -274,8 +274,6 @@ void test_assign_groups(const Rules& rules, const std::string& ini, const std::s
     uint32_t seed = 1, stuck = 0, moves = 0;
     std::array<size_t, 4> later{}, later_unnamed{};
     size_t settled_moves = 0, restless = 0;
-    ChestOptions renaming;
-    renaming.can_rename = true;
     const auto next = [&](uint32_t limit) { return (seed = seed * 1103515245u + 12345u) / 65536u % limit; };
     for (int round = 0; round < 300; ++round) {
         std::vector<Chest> base;
@@ -359,7 +357,7 @@ void test_assign_groups(const Rules& rules, const std::string& ini, const std::s
                 c.groups = names.groups_in(c.name);
                 c.assigned = c.spare = false;
             }
-            assign_groups(after, rules, names, renaming, balance);
+            assign_groups(after, rules, names, {}, balance);
             const auto next_plan = plan_distribution(after);
             CHECK(apply(after, next_plan));
             CHECK(total(after) == total(base));
@@ -635,31 +633,35 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
     CHECK(base[0].suggested_name == "Swords" || base[0].suggested_name == "Weapons");
     CHECK(base[1].suggested_name == "Equipment");
 
-    // "Ore" that has to take cloth becomes "Resources", alone it stays "Ore".
+    // The mod chooses a name for "Ore" as for any other chest.
     base = {empty(1)};
     base[0].name = "Ore";
     base[0].groups = names.groups_in("Ore");
     add(base[0], "Ore", 3);
     auto alone = base;
     assign_groups(alone, rules, names);
-    CHECK(!alone[0].assigned && alone[0].suggested_name.empty());
+    CHECK(alone[0].assigned && alone[0].suggested_name == "Ore");
     add(base[0], "Cloth", 3);
-    ChestOptions renaming;
-    renaming.can_rename = true;
-    assign_groups(base, rules, names, renaming);
+    assign_groups(base, rules, names);
     CHECK(base[0].suggested_name == "Resources");
 
-    // As long as the player still reads "Ore" on it, it holds only ore. A name
-    // that is not a group promises nothing, that chest is free.
-    base[0].suggested_name.clear();
-    base[0].assigned = false;
-    base[0].groups = names.groups_in("Ore");
-    auto true_names = base;
-    true_names.push_back(empty(2));
-    true_names[1].name = "empty box";
-    assign_groups(true_names, rules, names);
-    CHECK(!true_names[0].assigned && true_names[0].groups.size() == 1 && true_names[1].suggested_name == "Cloth");
-    CHECK(plan_distribution(true_names).moves.size() == 3);
+    // Names of the player change nothing: the same plan as without them.
+    std::vector<Chest> plain = {empty(1), empty(2), empty(3)};
+    add(plain[0], "Cloth", 9);
+    add(plain[0], "Ore", 2);
+    add(plain[1], "Potions", 7);
+    add(plain[1], "Weapons", 3);
+    add(plain[2], "Armor", 12);
+    add(plain[2], "Wood", 4);
+    auto with_names = plain;
+    const char* const given[] = {"Wood", "empty box", "Potions"};
+    for (size_t i = 0; i < 3; ++i) {
+        with_names[i].name = given[i];
+        with_names[i].groups = names.groups_in(given[i]);
+    }
+    const auto a = plan_base(plain, rules, names), b = plan_base(with_names, rules, names);
+    CHECK(a.moves.size() == b.moves.size() && !a.moves.empty());
+    for (size_t i = 0; i < 3; ++i) CHECK(plain[i].groups == with_names[i].groups && plain[i].suggested_name == with_names[i].suggested_name);
 
     // The same chest with the switches off.
     base[0].suggested_name.clear();
@@ -754,8 +756,8 @@ void test_balance(const Rules& rules, const std::string& ini, const std::string&
             if (a.size() == 1 && b.size() == 1) CHECK(std::to_string(shipped.affinity(a[0], b[0], rules)) == part.substr(space + 1));
         });
     });
-    const auto odd = Balance::parse("[balance]\nsame_category = x\nshared_chest = 7 ; note\nnamed_chest=99999\n[affinity]\nTools = Nothing 5, Armor, Weapons -10\n", rules);
-    CHECK(odd.same_category == 50 && odd.shared_chest == 7 && odd.named_chest == 1000);
+    const auto odd = Balance::parse("[balance]\nsame_category = x\nshared_chest = 7 ; note\nalready_there=99999\n[affinity]\nTools = Nothing 5, Armor, Weapons -10\n", rules);
+    CHECK(odd.same_category == 50 && odd.shared_chest == 7 && odd.already_there == 1000);
     CHECK(odd.affinity(group("Tools"), group("Armor"), rules) == 50 && odd.affinity(group("Tools"), group("Weapons"), rules) == -10);
 
     // The file decides who joins whom.

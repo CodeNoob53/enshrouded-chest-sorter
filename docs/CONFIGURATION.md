@@ -26,10 +26,7 @@ Section `[chests]`, `1` is yes and `0` is no.
 | `log_plan` | write the plan to the log | no plan, only ordinary sorting |
 | `assign` | the mod decides what each chest is for | only chests named after a group take part |
 | `rename_chests` | the plan may give names to chests | it never does |
-| `rename_my_names` | it may also replace a name a chest already has | such a name stays |
-
-The mod cannot rename chests in the game yet, so for now a chest you named after a
-group takes only that group, and one named after a category only that category.
+| `rename_my_names` | a chest with a name is a chest like any other | the name stays and says what the chest takes |
 
 With `rename_my_names = 0` a chest called `Ore` takes nothing but ore, and a
 chest with a name that is not a group is left alone.
@@ -118,7 +115,6 @@ Section `[balance]` has the general points.
 | `other_category` | 0 | the same, but the categories differ |
 | `shared_chest` | 30 | the chest is shared by several groups anyway |
 | `already_there` | 10 | the group already lies there |
-| `named_chest` | -40 | the chest already has the name of a group |
 
 ## Names and translations
 
