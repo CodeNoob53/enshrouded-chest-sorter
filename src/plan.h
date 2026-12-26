@@ -17,6 +17,7 @@ struct ChestStack {
     uint32_t subgroup = kNoGroup;
     uint32_t category = kNoGroup;
     uint32_t slot = UINT32_MAX;  // where it lies now
+    std::string title;           // the name the player sees
 };
 
 struct Chest {

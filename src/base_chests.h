@@ -63,5 +63,8 @@ void* read_parameter(const uint8_t* action, size_t offset);
 // Largest amount of the item in one slot.
 uint32_t max_stack(const uint8_t* info);
 
+// Id of the text with the name of the item, or 0.
+uint32_t name_text_id(const uint8_t* info);
+
 // True if this is the description of the item.
 bool describes(const uint8_t* info, uint32_t item_id);

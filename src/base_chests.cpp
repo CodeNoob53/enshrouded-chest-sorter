@@ -35,6 +35,7 @@ constexpr size_t kPlayerInfos = 0x498;
 }  // namespace server
 
 constexpr size_t kInfoMaxStack = 0x14;
+constexpr size_t kInfoNameTag = 0x48;  // GUID of a LocaTag
 constexpr uint8_t kGenericSlots = 4;  // InventoryCategory of ordinary slots
 constexpr float kWorldUnit = 1.0f / 4294967296.0f;
 constexpr uint64_t kMaxInventories = 4096;
@@ -335,6 +336,14 @@ void* read_parameter(const uint8_t* action, size_t offset) {
 uint32_t max_stack(const uint8_t* info) {
     uint16_t value = 0;
     return read(info, kInfoMaxStack, value) && value ? value : 1;
+}
+
+uint32_t name_text_id(const uint8_t* info) {
+    uint8_t guid[16];
+    if (!read(info, kInfoNameTag, guid)) return 0;
+    uint32_t hash = 0x811C9DC5;  // FNV-1a, how the game makes ids of its texts
+    for (const auto byte : guid) hash = (hash ^ byte) * 0x01000193;
+    return hash;
 }
 
 bool describes(const uint8_t* info, uint32_t item_id) {
