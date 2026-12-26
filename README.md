@@ -8,23 +8,24 @@
 
 A mod for [Enshrouded](https://store.steampowered.com/app/1203620/Enshrouded/)
 that makes the game's own **Sort** button group items by what they are, and
-works out how to share them between all magic chests of your base.
+shares them out between all magic chests of your base.
 
 ![Three mixed chests become three chests with one kind of items each](docs/images/plan.svg)
 
 > [!IMPORTANT]
-> Sorting **inside** a chest works. Sorting **between** chests, shown above, is
-> a preview: the mod writes the plan to a log and moves nothing yet.
+> Moving items **between** chests, shown above, is off until you switch it on:
+> set `move_items = 1` in `chest-sorter.ini`. Without it the mod only writes the
+> plan to a log. Names for the chests are only written to the log so far.
 
 ## Features
 
 | | Status |
 | --- | --- |
 | Sort a chest or the backpack by groups: ore, bars, cooked food, potions… | works |
-| Plan for all magic chests of the base, without opening each of them | preview, log only |
+| One press sorts all magic chests of the base: every group goes to its chest | works, off by default |
 | Names of chests in the language you play in | preview, log only |
 | Your own groups, names, translations and balance in text files | works |
-| Really moving items and renaming chests | [planned](https://github.com/users/CodeNoob53/projects/2) |
+| Renaming the chests in the game | [planned](https://github.com/users/CodeNoob53/projects/2) |
 
 The game itself sorts by category, rarity and item number. Nearly all crafting
 materials share one category, so a chest full of them ends up in a random order.
@@ -65,6 +66,9 @@ Enshrouded\
 > loader only takes its place in the game folder and passes the calls on to the
 > real one.
 
+**Update from 0.2.0:** replace all three files in `plugins`. The groups have
+changed, so carry your own settings over to the new `chest-sorter.ini` by hand.
+
 **Update from 0.1.0:** only that version was a `dinput8.dll` itself. Replace it with
 the loader and delete the old `chest-sorter.ini` next to the game.
 
@@ -72,19 +76,33 @@ the loader and delete the old `chest-sorter.ini` next to the game.
 
 ## Usage
 
-Open a chest and press **Sort**.
+Open a chest and press **Sort**. The order of the items follows the groups.
 
-If it is a magic chest near your flame altar, the plan for the whole base
-appears in `plugins\chest-sorter.log`:
+If it is a magic chest near your flame altar, the mod looks at all magic chests
+of the base:
+
+1. It counts how many slots every group needs.
+2. It chooses a group for every chest. An item or a kind that fills a whole chest
+   gets one of its own, small groups share one with groups that suit them.
+3. With `move_items = 1` it moves what lies in the wrong chest. The rest stays
+   where it is, so a second press moves nothing.
+
+All chests are equal: the names you gave them do not matter. What was done is in
+`plugins\chest-sorter.log`:
 
 ```
-Chests of this base: 3
-    #1031 "Supplies": 22 of 24 slots used, new name, now none, groups: [Raw food] [Potions] [Supplies]
-    #1129 "Ore": 23 of 24 slots used, groups: [Ore]
-    #1032 "my box": 3 of 24 slots used, name is not a group, left alone
-Would move: 1 stacks
-    25 x Material_T2_Ore_Copper: #1031 "Supplies" -> #1129 "Ore"
-Nothing was moved, this version only writes the log
+Chests of the base: 3
+    Chest 1, no name (Tomato, Copper ore, Salt) → Raw food, Cooking, Supplies
+    Chest 2, "my box" (Copper ore, Bandage) → Ore
+    Chest 3, no name (Health potion) → Potions
+MOVED:
+  To chest 2 → Ore
+    from chest 1 (Tomato, Copper ore, Salt):
+        Copper ore × 25
+  To chest 3 → Potions
+    from chest 2 (Copper ore, Bandage):
+        Bandage × 4
+Checked: the chests hold what they should, nothing is missing.
 ```
 
 ## Settings
@@ -95,10 +113,11 @@ no need to restart the game.
 | I want to… | Where |
 | --- | --- |
 | change the groups or their order | `[groups]` in `chest-sorter.ini` |
+| move items between chests | `move_items = 1` |
 | keep the names I gave to chests | `rename_my_names = 0` |
 | decide which groups share a chest | `[affinity]` |
 | translate or rename a group | `chest-names.csv` |
-| turn the plan off | `log_plan = 0` |
+| not write the plan to the log | `log_plan = 0` |
 
 All options with examples: **[Configuration](docs/CONFIGURATION.md)**.
 
@@ -106,9 +125,11 @@ All options with examples: **[Configuration](docs/CONFIGURATION.md)**.
 
 ### Can I lose items?
 
-The mod only changes the order in which the game puts items back into a chest.
-It does not touch items, their numbers or game files. It is still an early
-version, so keep a backup.
+The game itself moves the items, with the same functions it uses for the player.
+A step either works completely or is taken back. After every sort the mod counts
+all items again. If something does not add up, it stops moving until the next
+start of the game and says so in the log. It is still an early version, so keep a
+backup.
 
 ### Where are my saves?
 
@@ -139,7 +160,8 @@ itself off and says so in the log.
 
 | Mod | Game revision | Steam build | Checked |
 | --- | --- | --- | --- |
-| 0.2.0 and newer | 1326332 | 27410447 | in the game, single-player, Ultimate ASI Loader 10.1.4 |
+| 0.3.0 | 1326332 | 27410447 | in the game, single-player, 13 magic chests, items moved |
+| 0.2.0 | 1326332 | 27410447 | in the game, single-player, plan only |
 | 0.1.0 | 1326332 | 27410447 | tests on the executable only |
 
 ## Development
@@ -163,6 +185,7 @@ build\Release\sorter_tests.exe config\chest-sorter.ini "<game folder>\enshrouded
 | --- | --- |
 | [Configuration](docs/CONFIGURATION.md) | all options |
 | [Internals](docs/INTERNALS.md) | how the game sorts and where the mod steps in |
+| [Test bench](docs/BENCH.md) | trying the mod on bases full of items without the game |
 | [Releasing](docs/RELEASING.md) | versions and releases |
 | [Changelog](CHANGELOG.md) | what has changed |
 

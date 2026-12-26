@@ -23,7 +23,8 @@ Section `[chests]`, `1` is yes and `0` is no.
 
 | Option | `1` | `0` |
 | --- | --- | --- |
-| `log_plan` | write the plan to the log | no plan, only ordinary sorting |
+| `log_plan` | write to the log what goes where | write only problems |
+| `move_items` | sorting any magic chest of the base moves the items between all of them | nothing is moved. This is the default |
 | `assign` | the mod decides what each chest is for | only chests named after a group take part |
 | `rename_chests` | the plan may give names to chests | it never does |
 | `rename_my_names` | a chest with a name is a chest like any other | the name stays and says what the chest takes |
