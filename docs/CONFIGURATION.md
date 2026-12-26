@@ -48,6 +48,7 @@ Tools = @Tools, Key_*
 | `*` | any text |
 | `?` | any single character |
 | `@Name` | a category of the game, like `@Weapons` |
+| `!pattern` | keeps an item out of this line, written before the other patterns |
 
 Patterns use the internal names of items. To list them for your copy of the game
 (Python 3.14 or newer):
@@ -87,6 +88,7 @@ If there are more groups than chests, groups of one category share a chest.
 
 | In the chest | Name |
 | --- | --- |
+| one item that fills it alone | `Goat bait` |
 | one group | `Ore` |
 | one subgroup that fills it | `Staves` |
 | several kinds of one group | `Swords, Axes` |
@@ -114,6 +116,7 @@ Section `[balance]` has the general points.
 | `same_category` | 50 | the groups are of one category and `[affinity]` does not mention them |
 | `other_category` | 0 | the same, but the categories differ |
 | `shared_chest` | 30 | the chest is shared by several groups anyway |
+| `crowded` | 15 | taken away for every group the chest already holds. Not a limit |
 | `already_there` | 10 | the group already lies there |
 
 ## Names and translations

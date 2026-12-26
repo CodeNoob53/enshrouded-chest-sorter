@@ -6,14 +6,16 @@ Jewelry,,Jewelry,Прикраси
 Other equipment,,Other equipment,Інше спорядження
 Arrows,0x0B9ACF86,Arrows,
 Spells,0x59263D48,Spells,
-Other ammunition,,Other ammunition,Інші боєприпаси
+Fishing bait,0x9ED6DF22,Fishing baits,
+Throwables,0x4C069823,Throwables,
 Weapon gems,0xFEF90C31,Weapon gems,
+Runes,0xEDEEEDB9,Runes,
 Tools,0xCA238EA3,Tools,
 Potions,0x7D5F6617,Potions,
 Consumables,0x5F6F0343,Consumables,
 Cooked food,0x0A898A18,Cooked food,
 Raw food,0x24B0A600,Raw food,
-Animal food,,Animal food,Корм
+Animal husbandry,0xDE66ACD1,Animal husbandry,
 Other food,,Other food,Інша їжа
 Cooking,,Cooking,Кулінарія
 Ore,,Ore,Руда
@@ -29,6 +31,7 @@ Animal parts,,Animal parts,Частини тварин
 Trophies,0xFAC0BE1E,Trophies,Трофеї
 Essences,,Essences,Есенції
 Terrain,0x51B9210C,Terrain,
+Crafting materials,,Crafting materials,Ремісничі матеріали
 Alchemy,,Alchemy,Алхімія
 Other materials,0x2CCC4A6D,Other materials,
 Seedlings,0xA0FE18C3,Seedlings,
@@ -93,11 +96,11 @@ Banners,0x24FCDEA9,Banners,
 Storage,0x8BF6A685,Storage,
 Workshops,0x0AEA0F4B,Workshops,
 Sparkworks,0xF05F006C,Sparkworks,
-Farm animals,0xDE66ACD1,Animal husbandry,
+Wall decorations,0xBD6A466D,Wall decorations,
+Animal food,,Animal food,Корм
 Costumes,0xDC789036,Costumes,
 Wards,0xA7E2A50C,Wards,
 Musical instruments,,Musical instruments,Музичні інструменти
-Fishing bait,0x1D9703DD,Fishing bait,
 Fireworks,,Fireworks,Феєрверки
 Equipment,0x4A0581F7,Equipment,
 Ammunition,0x28460C1E,Ammunition,

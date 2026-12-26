@@ -116,6 +116,18 @@ void test_default_config(const Rules& rules) {
     CHECK(group("Food_T1_raw_fruit_Red_Berries", kConsumables) == "Raw food");
     CHECK(group("Consumable_Potion_Health_T1", kConsumables) == "Potions");
     CHECK(group("Craft_Weapon_T6_2H_Bow", kWeapons) == "Weapons");
+    // The same places as in the crafting menus of the game.
+    CHECK(group("_Consumable_Potion_Health_T5_HoT", kConsumables) == "Potions");
+    CHECK(group("Food_T1_Goat_Bait", 13) == "Animal husbandry");
+    CHECK(group("Material_T1_Goat_Feeding", 13) == "Animal husbandry");
+    CHECK(group("Animal_Farm_Feeder_Goat", 6) == "Animal husbandry");
+    CHECK(group("Material_T2_Moth_FishingBait", 8) == "Fishing bait");
+    CHECK(group("Material_T1_Token_WeaponUpgrade_Rune01", kMaterials) == "Runes");
+    CHECK(group("Material_T3_Fognest_Ressource", kMaterials) == "Essences");
+    CHECK(group("Material_T1_Resin", kMaterials) == "Crafting materials");
+    CHECK(group("Tool_Torch01", kWeapons) == "Tools");
+    CHECK(group("Consumable_Necromancer_Grenade_T2", kWeapons) == "Throwables");
+    CHECK(group("Prop_Decoration_Boss_Trophy_Fell_Heavy_02_bronze", 6) == "Furniture");
 }
 
 void test_order(const Rules& rules) {
@@ -552,7 +564,7 @@ void test_subgroups(const Rules& rules, const std::string& csv) {
     size_t dealt = 0;
     for (const auto& [name, count] : std::initializer_list<std::pair<const char*, uint32_t>>{
              {"Weapon_T1_1H_Sword_01", 9}, {"Weapon_T1_2H_Daggers_01", 7}, {"Weapon_T1_1H_Axe_01", 8}, {"Weapon_T1_1H_Mace_01", 6},
-             {"Weapon_T1_2H_Bow_01", 10}, {"Weapon_T1_2H_Staff_01", 9}, {"Weapon_T1_1H_Wand_01", 11}, {"Tool_Torch01", 2}}) {
+             {"Weapon_T1_2H_Bow_01", 10}, {"Weapon_T1_2H_Staff_01", 9}, {"Weapon_T1_1H_Wand_01", 11}, {"Weapon_T1_Lore_01", 2}}) {
         for (const auto& s : weapons(name, count)) arsenal[dealt++ % 4].stacks.push_back(s);
     }
     assign_groups(arsenal, rules, names);
