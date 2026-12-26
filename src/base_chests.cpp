@@ -114,16 +114,16 @@ public:
         return entity && handle && call(found, api_.shared_component, entity, handle) && read(found, 0, value);
     }
 
-    // The chain is trusted only if it leads back to two known objects.
-    void* player_strings() const {
+    // The state is trusted only if it leads back to two known objects.
+    void* server_state() const {
         auto* const infos = static_cast<uint8_t*>(parameter(param::kPlayerInfos));
         if (!infos) return nullptr;
-        const auto* const state = infos - server::kPlayerInfos;
-        void *bases = nullptr, *items = nullptr, *strings = nullptr;
+        auto* const state = infos - server::kPlayerInfos;
+        void *bases = nullptr, *items = nullptr;
         const bool trusted = read(state, server::kBases, bases) && bases && bases == parameter(param::kBases) &&
                              read(state, server::kItemRegistry, items) && items &&
                              items == parameter(param::kItemRegistry);
-        return trusted && read(state, server::kPlayerStrings, strings) ? strings : nullptr;
+        return trusted ? state : nullptr;
     }
 
     std::string name(void* entity, void* strings, std::string& problem) const {
@@ -309,8 +309,9 @@ BaseSnapshot read_base(const GameApi& api, void* ecs, const uint8_t* action) {
     snapshot.opened_is_in_base = std::find(inventories.begin(), inventories.end(), opened) != inventories.end();
     if (!snapshot.opened_is_in_base) inventories = {opened};
 
-    void* const strings = reader.player_strings();
-    if (!strings) {
+    snapshot.server = reader.server_state();
+    void* strings = nullptr;
+    if (!read(snapshot.server, server::kPlayerStrings, strings) || !strings) {
         snapshot.problem = "the table of chest names was not found";
         return snapshot;
     }

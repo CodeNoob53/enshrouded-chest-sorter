@@ -5,6 +5,7 @@
 
 #include "chest_names.h"
 #include "plan.h"
+#include "rename.h"
 
 // What the player reads in chest-sorter.log, in Ukrainian or in English.
 
@@ -12,6 +13,9 @@
 // are as they were before moving, really_moved tells if the plan was carried out.
 std::string report(const std::vector<Chest>& chests, const Plan& plan, const ChestNames& names, bool ukrainian,
                    bool really_moved);
+
+// Which chests have got another name.
+std::string report_names(const std::vector<Rename>& renames, bool ukrainian);
 
 // The texts of the game may hold markup like <keyitem>, the log does not need it.
 std::string without_markup(std::string_view text);

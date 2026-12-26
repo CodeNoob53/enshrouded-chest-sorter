@@ -119,6 +119,17 @@ std::string report(const std::vector<Chest>& chests, const Plan& plan, const Che
     return text;
 }
 
+std::string report_names(const std::vector<Rename>& renames, bool ukrainian) {
+    const auto& words = ukrainian ? kUkrainian : kEnglish;
+    const auto quoted = [&](const std::string& name) { return name.empty() ? words.no_name : "\"" + name + "\""; };
+    std::string text = ukrainian ? "ПЕРЕЙМЕНОВАНО:" : "RENAMED:";
+    for (const auto& rename : renames) {
+        text += "\n    " + std::string(words.chest) + std::to_string(rename.number + 1) + ", " + quoted(rename.from) + " → " +
+                quoted(rename.to);
+    }
+    return text;
+}
+
 std::string without_markup(std::string_view text) {
     std::string result;
     bool inside = false;

@@ -1,5 +1,6 @@
 #include <windows.h>
 
+#include <chrono>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
@@ -16,6 +17,7 @@
 #include "game_text.h"
 #include "hook.h"
 #include "plan.h"
+#include "rename.h"
 #include "report.h"
 #include "sorter.h"
 #include "transfer.h"
@@ -37,6 +39,18 @@ Balance g_balance;
 GameApi g_game{};
 TransferApi g_transfer{};
 bool g_can_transfer = false;
+RenameApi g_rename{};
+bool g_can_rename = false;
+
+// The names wait here until the game handles the messages of players: only then
+// nothing else uses its table of names.
+struct {
+    std::mutex mutex;
+    std::vector<Rename> renames;
+    void* server = nullptr;
+    std::chrono::steady_clock::time_point time;
+    bool ukrainian = false;
+} g_waiting;
 
 std::string now() {
     SYSTEMTIME t;
@@ -111,15 +125,16 @@ void stop_moving(const std::string& reason, bool ukrainian) {
         reason);
 }
 
-// Lets the game carry out the plan and tells the player what has happened.
-void move_items(void* ecs, const uint8_t* action, const std::vector<RawChest>& raw, const std::vector<Chest>& chests,
+// Lets the game carry out the plan and tells the player what has happened. Returns
+// true if everything lies where the plan wants it.
+bool move_items(void* ecs, const uint8_t* action, const std::vector<RawChest>& raw, const std::vector<Chest>& chests,
                 const Plan& plan, const ChestNames& names, bool ukrainian) {
     const auto say = [&](const char* in_ukrainian, const char* in_english) {
         return std::string(ukrainian ? in_ukrainian : in_english);
     };
     if (!g_can_transfer) {
         log(say("Перенесення вимкнене, причина вище в журналі", "Moving is off, see the messages above"));
-        return;
+        return false;
     }
     const auto result = distribute(g_game, g_transfer, ecs, action, raw, plan);
     if (g_options.log_plan && (plan.moves.empty() || !result.moved.empty())) {
@@ -136,6 +151,52 @@ void move_items(void* ecs, const uint8_t* action, const std::vector<RawChest>& r
     } else if (g_options.log_plan && !result.moved.empty()) {
         log(say("Перевірено: у ящиках усе, що має бути, нічого не зникло.",
                 "Checked: the chests hold what they should, nothing is missing."));
+    }
+    return result.problem.empty() && !result.must_stop;
+}
+
+void rename_later(const BaseSnapshot& snapshot, const std::vector<Chest>& chests, bool ukrainian) {
+    if (!g_can_rename) return;
+    auto renames = names_to_give(chests, g_options);
+    const std::lock_guard lock(g_waiting.mutex);
+    g_waiting.renames = std::move(renames);
+    g_waiting.server = snapshot.server;
+    g_waiting.time = std::chrono::steady_clock::now();
+    g_waiting.ukrainian = ukrainian;
+}
+
+// Gives the waiting names, right after the game has handled the names typed by players.
+void rename_now(void* server) {
+    // The next tick comes at once. Anything old belongs to a world that was left.
+    constexpr auto kTooOld = std::chrono::seconds(5);
+    std::vector<Rename> renames;
+    bool ukrainian = false;
+    {
+        const std::lock_guard lock(g_waiting.mutex);
+        if (g_waiting.renames.empty()) return;
+        renames = std::exchange(g_waiting.renames, {});
+        if (g_waiting.server != server || std::chrono::steady_clock::now() - g_waiting.time > kTooOld) return;
+        ukrainian = g_waiting.ukrainian;
+    }
+    const std::lock_guard lock(g_mutex);
+    if (!g_can_rename) return;
+    const auto result = rename_chests(g_rename, server, renames);
+    if (g_options.log_plan && !result.done.empty()) log(report_names(result.done, ukrainian));
+    if (result.problem.empty()) return;
+    log((ukrainian ? "Не всі ящики отримали назви. Причина: " : "Not every chest has got its name. Reason: ") +
+        result.problem);
+    if (result.must_stop) {
+        g_can_rename = false;
+        log(ukrainian ? "Перейменування вимкнене до перезапуску гри" : "Renaming is off until the game is started again");
+    }
+}
+
+void receive_replacement(void* server) noexcept {
+    g_rename.receive(server);
+    try {
+        rename_now(server);
+    } catch (const std::exception&) {
+        // The chests keep the names they have.
     }
 }
 
@@ -174,7 +235,10 @@ void distribute_items(void* ecs, const uint8_t* action) {
     auto chests = make_chests(snapshot.chests, g_rules, names, game_text);
     const auto plan = plan_base(chests, g_rules, names, g_options, g_balance);
     if (g_options.move_items) {
-        move_items(ecs, action, snapshot.chests, chests, plan, names, ukrainian);
+        // A name tells what lies in the chest, so it is given only after moving.
+        if (move_items(ecs, action, snapshot.chests, chests, plan, names, ukrainian)) {
+            rename_later(snapshot, chests, ukrainian);
+        }
     } else {
         log(report(chests, plan, names, ukrainian, false));
         log(ukrainian ? "Нічого не перенесено: у chest-sorter.ini стоїть move_items = 0"
@@ -206,6 +270,12 @@ void install_chest_log(uint8_t* module, uint8_t* sort_routine) {
     const auto unknown = find_transfer_api(module, g_transfer);
     g_can_transfer = unknown.empty();
     if (!g_can_transfer) log("Moving is off, not recognised in this game version: " + unknown);
+    const auto unnamed = find_rename_api(module, g_game, g_rename);
+    g_can_rename = unnamed.empty() && redirect_call(g_rename.receive_call, spare_code(sort_routine, 2),
+                                                    reinterpret_cast<const void*>(&receive_replacement));
+    if (!g_can_rename) {
+        log("Renaming is off, " + (unnamed.empty() ? "could not patch memory" : "not recognised in this game version: " + unnamed));
+    }
 }
 
 void install(HMODULE self) {

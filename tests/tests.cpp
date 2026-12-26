@@ -27,6 +27,7 @@
 #include "hook.h"
 #include "plan.h"
 #include "ini.h"
+#include "rename.h"
 #include "report.h"
 #include "scan.h"
 #include "transfer.h"
@@ -387,6 +388,39 @@ void test_assign_groups(const Rules& rules, const std::string& ini, const std::s
     std::printf("planned to stay: %zu bases move %zu stacks again\n", restless, settled_moves);
     CHECK(restless <= 1 && settled_moves <= 3);
     std::printf("without names: %zu, %zu, %zu, %zu moves\n", later_unnamed[0], later_unnamed[1], later_unnamed[2], later_unnamed[3]);
+}
+
+void test_names_to_give() {
+    const auto chest = [](uint32_t id, const char* name, const char* suggested, bool assigned, bool accepts = true) {
+        Chest c{id, name, {}, suggested, accepts, 8, {}};
+        c.assigned = assigned;
+        c.spare = !assigned;
+        return c;
+    };
+    const std::vector<Chest> chests = {chest(1, "", "Руда", true), chest(2, "Дерево", "Дерево", true),
+                                       chest(3, "моє", "Метал", true), chest(4, "моє", "", false),
+                                       chest(5, "моє", "Метал", true, false), chest(6, "", "", true)};
+    const auto numbers = [&](const ChestOptions& options) {
+        std::vector<uint32_t> ids;
+        for (const auto& rename : names_to_give(chests, options)) ids.push_back(rename.chest);
+        return ids;
+    };
+    ChestOptions options;
+    CHECK((numbers(options) == std::vector<uint32_t>{1, 3, 4}));
+    options.rename_my_names = false;
+    CHECK((numbers(options) == std::vector<uint32_t>{1}));
+    options.rename_chests = false;
+    CHECK(numbers(options).empty());
+    // A chest the plan leaves alone keeps its name.
+    CHECK(names_to_give({{1, "моє", {}, {}, true, 8, {}}}, {}).empty());
+    // Too long for the game: cut between two letters.
+    std::string name = "x";
+    while (name.size() < 400) name += "Ї";
+    const auto cut = names_to_give({chest(1, "", name.c_str(), true)}, {});
+    CHECK(cut.size() == 1 && cut[0].to.size() == 255 && name.starts_with(cut[0].to));
+    CHECK(names_to_give({chest(1, cut[0].to.c_str(), name.c_str(), true)}, {}).empty());
+    CHECK(report_names({{0, 1, "", "Руда"}, {2, 3, "моє", ""}}, true) ==
+          "ПЕРЕЙМЕНОВАНО:\n    Ящик 1, без назви → \"Руда\"\n    Ящик 3, \"моє\" → без назви");
 }
 
 void test_scan() {
@@ -1066,6 +1100,78 @@ void test_real_transfer(uint8_t* module) {
 
 // The real lookup of the game reads texts. With a dump of the real texts of one
 // language it also prints every name in that language.
+FakeWorld* g_named_world = nullptr;
+
+bool add_name(void*, uint32_t entity, uint32_t, const RenameApi::Text* value) {
+    if (entity == 99) return false;  // this chest is gone
+    uint64_t id;
+    std::memcpy(&id, value->data, sizeof id);
+    g_named_world->add_name(entity, id);
+    return true;
+}
+
+// The table of names of the real game takes the names, only the change of memory
+// layout for a chest that never had a name is replaced.
+void test_real_rename(uint8_t* module, uint8_t* sort_routine) {
+    GameApi game;
+    RenameApi api;
+    CHECK(find_game_api(module, game).empty());
+    const auto missing = find_rename_api(module, game, api);
+    if (!missing.empty()) std::printf("not found: %s\n", missing.c_str());
+    CHECK(missing.empty());
+    if (!missing.empty()) return;
+    std::printf("messages of players call at +0x%llx\n", static_cast<unsigned long long>(api.receive_call - module));
+
+    FakeWorld world;
+    g_named_world = &world;
+    api.add_component = &add_name;
+    world.set_name_type(api.name_type);
+    world.add_chest(11, "Руда", {});
+    world.add_chest(12, "мій ящик", {});
+    world.add_chest(13, "", {});
+    world.add_chest(14, "", {});
+    world.open(11);
+    const auto name_of = [&](size_t i) {
+        const auto base = read_base(game, world.ecs(), world.action());
+        CHECK(base.problem.empty() && base.server == world.server_state() && base.chests.size() == 4);
+        return base.chests.at(i).name;
+    };
+    CHECK(name_of(0) == "Руда" && name_of(1) == "мій ящик" && name_of(2).empty());
+
+    const std::vector<Rename> first = {{0, 11, "Руда", "Дерево"}, {1, 12, "мій ящик", ""}, {4, 99, "", "Зброя"},
+                                       {2, 13, "", "Дерево"}, {3, 14, "", std::string(256, 'x')}};
+    auto result = rename_chests(api, world.server_state(), first);
+    CHECK(result.problem.empty() && !result.must_stop && result.done.size() == 4);
+    CHECK(name_of(0) == "Дерево" && name_of(1).empty() && name_of(2) == "Дерево" && name_of(3) == std::string(256, 'x'));
+    // Two chests share one text, and a text nobody needs leaves the table.
+    CHECK(world.name_uses("Дерево") == 2 && world.name_uses("Руда") == 0 && world.name_uses("мій ящик") == 0);
+    const auto count = world.name_count();
+
+    // The same names again and there and back a thousand times: the table does not grow.
+    rename_chests(api, world.server_state(), first);
+    for (int i = 0; i < 1500; ++i) {
+        const std::vector<Rename> next = {{0, 11, "", "Назва " + std::to_string(i)}, {1, 12, "", i % 2 ? "Сіль" : ""}};
+        CHECK(rename_chests(api, world.server_state(), next).problem.empty());
+    }
+    CHECK(name_of(0) == "Назва 1499" && name_of(1) == "Сіль" && world.name_uses("Дерево") <= 2);
+    CHECK(world.name_count() <= count + 2);
+
+    // A full table is noticed before the game has let go of the old name.
+    const auto texts = world.name_count();
+    world.set_name_count(1020);
+    result = rename_chests(api, world.server_state(), first);
+    CHECK(!result.problem.empty() && !result.must_stop && result.done.empty() && name_of(0) == "Назва 1499");
+    world.set_name_count(texts);
+    result = rename_chests(api, reinterpret_cast<void*>(0xDEAD0000DEADull), first);
+    CHECK(!result.problem.empty() && result.must_stop && result.done.empty());
+
+    auto* const spare = spare_code(sort_routine, 2);
+    CHECK(redirect_call(api.receive_call, spare, reinterpret_cast<const void*>(&add_name)));
+    int32_t offset;
+    std::memcpy(&offset, api.receive_call + 1, sizeof offset);
+    CHECK(api.receive_call[0] == 0xE8 && api.receive_call + 5 + offset == spare);
+}
+
 void test_real_texts(uint8_t* module, uint8_t* sort_routine, const Rules& rules, const std::string& csv,
                      const char* texts_path, uint32_t language) {
     GameText game_text;
@@ -1141,6 +1247,7 @@ void test_real_game(const char* path, const Rules& rules, const std::string& csv
     CHECK(std::memcmp(by_game.data(), by_hook.data(), bytes) == 0);
     test_real_transfer(module);
     CHECK(g_hook_calls > 1);  // the game sorted the chests with the routine of the mod
+    test_real_rename(module, target);
     test_real_lookups(module, target, rules, csv);
     test_real_texts(module, target, rules, csv, texts, language);
     // The jump placed inside the dead routine must not break its replacement.
@@ -1187,6 +1294,7 @@ int main(int argc, char** argv) {
     test_subgroups(rules, csv);
     test_categories(rules, ini, csv);
     test_balance(rules, ini, csv);
+    test_names_to_give();
     test_scan();
     if (argc == 3) test_real_game(argv[2], rules, csv, nullptr, 34);
     if (argc == 5) test_real_game(argv[2], rules, csv, argv[3], static_cast<uint32_t>(std::stoi(argv[4])));
