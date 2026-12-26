@@ -194,6 +194,7 @@ bool exchange(std::vector<Chest>& chests, const std::vector<Move>& waiting, Pass
 
 void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names,
                    const ChestOptions& options, const Balance& balance) {
+    const bool may_rename = options.can_rename && options.rename_my_names;
     std::vector<const Chest*> taking_part;
     std::vector<size_t> open;  // chests that need groups
     std::vector<char> named(rules.total());
@@ -316,6 +317,10 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
             return g >= rules.subgroups_end() || rules.parent(g) != rules.parent(groups[0]);
         });
     };
+    // A chest with a name: "Resources" takes all resources, "Wood" only wood.
+    const auto may_take = [&](size_t chest, uint32_t group) {
+        return may_rename || (rules.category(group) != kNoGroup && has(chests[chest].groups, rules.category(group)));
+    };
     const auto take = [&](size_t chest, uint32_t group) {
         if (!has(chests[chest].groups, group)) chests[chest].groups.push_back(group);
         give(chest, group);
@@ -334,7 +339,7 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
             for (const auto& chest : chests) {
                 const auto index = static_cast<size_t>(&chest - chests.data());
                 const bool is_open = std::find(open.begin(), open.end(), index) != open.end();
-                if (!is_open && !options.rename_my_names) continue;  // takes nothing but its own groups
+                if (!is_open && !may_take(index, g)) continue;  // takes nothing but its own groups
                 const bool same = !chest.groups.empty() &&
                                   std::all_of(chest.groups.begin(), chest.groups.end(),
                                               [&](uint32_t other) { return related(g, other); });
@@ -372,7 +377,7 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
         for (size_t i = 0; i < chests.size(); ++i) {
             const auto& groups = chests[i].groups;
             const bool is_open = std::find(open.begin(), open.end(), i) != open.end();
-            if (room[i] == 0 || !(is_open || (options.rename_my_names && chests[i].takes_part()))) continue;
+            if (room[i] == 0 || !(is_open || (chests[i].takes_part() && may_take(i, group)))) continue;
             // The least willing neighbour decides.
             int score = groups.empty() ? balance.same_category : INT_MAX;
             for (const auto g : groups) score = std::min(score, balance.affinity(g, group, rules));

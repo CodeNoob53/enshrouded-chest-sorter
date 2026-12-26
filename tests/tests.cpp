@@ -274,6 +274,8 @@ void test_assign_groups(const Rules& rules, const std::string& ini, const std::s
     uint32_t seed = 1, stuck = 0, moves = 0;
     std::array<size_t, 4> later{}, later_unnamed{};
     size_t settled_moves = 0, restless = 0;
+    ChestOptions renaming;
+    renaming.can_rename = true;
     const auto next = [&](uint32_t limit) { return (seed = seed * 1103515245u + 12345u) / 65536u % limit; };
     for (int round = 0; round < 300; ++round) {
         std::vector<Chest> base;
@@ -357,7 +359,7 @@ void test_assign_groups(const Rules& rules, const std::string& ini, const std::s
                 c.groups = names.groups_in(c.name);
                 c.assigned = c.spare = false;
             }
-            assign_groups(after, rules, names, {}, balance);
+            assign_groups(after, rules, names, renaming, balance);
             const auto next_plan = plan_distribution(after);
             CHECK(apply(after, next_plan));
             CHECK(total(after) == total(base));
@@ -642,8 +644,22 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
     assign_groups(alone, rules, names);
     CHECK(!alone[0].assigned && alone[0].suggested_name.empty());
     add(base[0], "Cloth", 3);
-    assign_groups(base, rules, names);
+    ChestOptions renaming;
+    renaming.can_rename = true;
+    assign_groups(base, rules, names, renaming);
     CHECK(base[0].suggested_name == "Resources");
+
+    // As long as the player still reads "Ore" on it, it holds only ore. A name
+    // that is not a group promises nothing, that chest is free.
+    base[0].suggested_name.clear();
+    base[0].assigned = false;
+    base[0].groups = names.groups_in("Ore");
+    auto true_names = base;
+    true_names.push_back(empty(2));
+    true_names[1].name = "empty box";
+    assign_groups(true_names, rules, names);
+    CHECK(!true_names[0].assigned && true_names[0].groups.size() == 1 && true_names[1].suggested_name == "Cloth");
+    CHECK(plan_distribution(true_names).moves.size() == 3);
 
     // The same chest with the switches off.
     base[0].suggested_name.clear();
@@ -705,6 +721,20 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
     assign_groups(base, rules, names);
     CHECK(base[1].suggested_name == "Potions");
     CHECK(plan_distribution(base).moves.size() == 2);
+
+    // A ring finds no room among the armor. A sword that lies there as well as
+    // in the chest for weapons gives it its slot.
+    base = {empty(1), empty(2), empty(3)};
+    add(base[0], "Weapons", 20);
+    add(base[1], "Armor", 23);
+    add(base[1], "Weapons", 1);
+    add(base[2], "Jewelry", 1);
+    base[0].groups = names.groups_in("Weapons");
+    base[1].groups = names.groups_in("Equipment");
+    for (const char* name : {"Armor", "Jewelry", "Weapons"}) base[1].groups.push_back(names.groups_in(name)[0]);
+    base[2].groups = names.groups_in("Ore");
+    const auto room = plan_distribution(base);
+    CHECK(room.no_space.empty() && room.moves.size() == 2);
 }
 
 void test_balance(const Rules& rules, const std::string& ini, const std::string& csv) {

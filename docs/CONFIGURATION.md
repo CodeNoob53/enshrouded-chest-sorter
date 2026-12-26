@@ -28,6 +28,9 @@ Section `[chests]`, `1` is yes and `0` is no.
 | `rename_chests` | the plan may give names to chests | it never does |
 | `rename_my_names` | it may also replace a name a chest already has | such a name stays |
 
+The mod cannot rename chests in the game yet, so for now a chest you named after a
+group takes only that group, and one named after a category only that category.
+
 With `rename_my_names = 0` a chest called `Ore` takes nothing but ore, and a
 chest with a name that is not a group is left alone.
 

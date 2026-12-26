@@ -38,6 +38,9 @@ struct ChestOptions {
     bool assign = true;          // choose what each chest is for
     bool rename_chests = true;   // give names at all
     bool rename_my_names = true; // also replace names given by the player
+    // Not in the file: the mod cannot change the name the player sees in the game
+    // yet. Until it can, a chest called "Wood" must hold nothing but wood.
+    bool can_rename = false;
 };
 ChestOptions read_chest_options(std::string_view ini);
 
