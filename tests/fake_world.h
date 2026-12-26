@@ -15,6 +15,8 @@ public:
         put(ecs_, 0x0, system_);
         put(ecs_, 0x8, uint32_t{1});
         put(system_, 0x30, world_);
+        put(system_, 0x38, world_);
+        put(world_, 0x8, uint8_t{1});  // changes do not have to be sent to players
         put(system_, 0x838, rows_);
         put(rows_, 0x0, kPlayer);
         make_map(world_ + 0x148, 4);
@@ -40,7 +42,7 @@ public:
         put(action_, 0xB0, players);
         put(action_, 0xC8, bases_);
         put(action_, 0xD8, items_);
-        for (const size_t type : {0x100, 0x110, 0x130, 0x148, 0x150, 0x160}) {
+        for (const size_t type : {0xA8, 0x100, 0x110, 0x130, 0x148, 0x150, 0x158, 0x160, 0x168, 0x178, 0x190}) {
             auto* const handle = block(8);
             put(handle, 0, static_cast<uint16_t>(type / 8));
             put(action_, type, handle);
@@ -52,6 +54,9 @@ public:
     uint8_t* server_state() { return state_; }
     void open(uint32_t id) { put(input_, 0x74, id); }
     void move_player_out() { put(state_ + 0x498, (kPlayer - 1) * 0xA0 + 0x9D, uint8_t{0}); }
+
+    // An item with its own state, like a weapon, is an entity too.
+    void add_instance(uint32_t id) { add_entity(id); }
 
     void add_item(uint32_t id, const uint8_t* info) { add(items_ + 0x38, id, info, id); }
 

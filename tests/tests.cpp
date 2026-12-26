@@ -28,6 +28,7 @@
 #include "plan.h"
 #include "ini.h"
 #include "scan.h"
+#include "transfer.h"
 #include "sorter.h"
 
 namespace {
@@ -726,6 +727,126 @@ void counting_hook(ItemStack* begin, ItemStack* end, bool) {
 
 // Maps the executable without running it. The untouched routine must agree
 // with sort_like_game, which proves the reverse-engineered layout and order.
+// What the wrapper around the game's discard saw before it took the steps back.
+struct {
+    TransferApi api;
+    GameApi game;
+    FakeWorld* world;
+    BaseSnapshot moved;
+} g_rehearsal;
+
+std::map<uint32_t, uint32_t> count_items(const std::vector<RawChest>& chests, uint32_t id = 0) {
+    std::map<uint32_t, uint32_t> count;
+    for (const auto& chest : chests)
+        for (const auto& cell : chest.cells)
+            if (cell.stack.item_id && (id == 0 || id == chest.id)) count[cell.stack.item_id] += cell.stack.amount;
+    return count;
+}
+
+// The real transaction of the game moves stacks in the world of the test and
+// takes them back.
+void test_real_transfer(uint8_t* module) {
+    auto& r = g_rehearsal;
+    CHECK(find_game_api(module, r.game).empty());
+    const auto missing = find_transfer_api(module, r.api);
+    if (!missing.empty()) std::printf("not found: %s\n", missing.c_str());
+    CHECK(missing.empty());
+    if (!missing.empty()) return;
+
+    constexpr uint32_t kOre = 501, kWood = 502, kMace = 503;
+    constexpr size_t kFlags = 0x5DC;
+    Items items;
+    const auto ore = items.add(kOre, "Ore", kMaterials), wood = items.add(kWood, "Wood", kMaterials),
+               mace = items.add(kMace, "Mace", kWeapons);
+    const_cast<uint8_t*>(ore.info)[0x14] = 100;
+    const_cast<uint8_t*>(wood.info)[0x14] = 50;
+    const_cast<uint8_t*>(mace.info)[0x14] = 1;
+    const_cast<uint8_t*>(mace.info)[kFlags] = 2;  // has its own state
+    FakeWorld world;
+    r.world = &world;
+    for (const auto& item : {ore, wood, mace}) world.add_item(item.item_id, item.info);
+    world.add_instance(900);
+    world.add_instance(901);
+    // 11 keeps ore, 12 wood, 13 maces. 11 and 12 are full.
+    world.add_chest(11, "A", {{kOre, 60, 0}, {kWood, 50, 0}, {kWood, 30, 0}, {kMace, 1, 900}, {kOre, 100, 0}, {kOre, 100, 0}, {kOre, 100, 0}, {kOre, 100, 0}});
+    world.add_chest(12, "B", {{kWood, 40, 0}, {kOre, 70, 0}, {kWood, 50, 0}, {kWood, 50, 0}, {kWood, 50, 0}, {kWood, 50, 0}, {kWood, 50, 0}, {kMace, 1, 901}});
+    world.add_chest(13, "C", {});
+    world.open(11);
+    const auto before = read_base(r.game, world.ecs(), world.action());
+    CHECK(before.problem.empty() && before.chests.size() == 3);
+
+    std::vector<Chest> chests;
+    for (uint32_t c = 0; c < 3; ++c) {
+        Chest chest{before.chests[c].id, "", {c}, {}, true, 8, {}};
+        for (uint32_t slot = 0; slot < 8; ++slot) {
+            const auto& s = before.chests[c].cells[slot].stack;
+            if (s.item_id == 0) continue;
+            ChestStack stack{s.item_id, s.instance_id, s.amount, max_stack(s.info), s.item_id - kOre, "x"};
+            stack.slot = slot;
+            chest.stacks.push_back(stack);
+        }
+        chests.push_back(chest);
+    }
+    const auto plan = plan_distribution(chests);
+    CHECK(plan.moves.size() == 5 && plan.no_space.empty());
+    const auto steps = make_steps(before.chests, plan);
+    CHECK(steps.problem.empty() && steps.takes.size() == 5 && steps.puts.size() >= 6);
+
+    auto watched = r.api;
+    watched.discard = [](void* transaction) {
+        g_rehearsal.moved = read_base(g_rehearsal.game, g_rehearsal.world->ecs(), g_rehearsal.world->action());
+        g_rehearsal.api.discard(transaction);
+    };
+    const auto now = [&] { return read_base(r.game, world.ecs(), world.action()).chests; };
+    auto result = rehearse(watched, world.ecs(), world.action(), steps);
+    if (!result.problem.empty()) std::printf("rehearsal: %s\n", result.problem.c_str());
+    CHECK(result.problem.empty() && !result.must_stop);
+    // In between everything really was where the plan wants it.
+    CHECK((count_items(r.moved.chests, 11) == std::map<uint32_t, uint32_t>{{kOre, 530}}));
+    CHECK((count_items(r.moved.chests, 12) == std::map<uint32_t, uint32_t>{{kWood, 370}}));
+    CHECK((count_items(r.moved.chests, 13) == std::map<uint32_t, uint32_t>{{kMace, 2}}));
+    CHECK(count_items(r.moved.chests) == count_items(before.chests));
+    CHECK(!find_difference(before.chests, r.moved.chests).empty());
+    // And now it is back, slot by slot.
+    CHECK(find_difference(before.chests, now()).empty());
+
+    // A step that cannot work: all steps before it are taken back.
+    auto broken = steps;
+    broken.puts.back() = broken.puts.front();
+    broken.puts.back().item_id = kOre;
+    broken.puts.back().info = ore.info;
+    broken.puts.back().instance_id = 0;  // ore into the slot of a mace
+    result = rehearse(r.api, world.ecs(), world.action(), broken);
+    CHECK(!result.problem.empty() && !result.must_stop && find_difference(before.chests, now()).empty());
+    broken = steps;
+    broken.takes.back().amount += 1;
+    result = rehearse(r.api, world.ecs(), world.action(), broken);
+    CHECK(!result.problem.empty() && !result.must_stop && find_difference(before.chests, now()).empty());
+
+    // An error inside the game: taken back too, but moving has to stop.
+    auto crashing = r.api;
+    crashing.put = [](void*, void*, uint64_t, const uint8_t*, uint32_t, uint32_t) -> void* {
+        return reinterpret_cast<void*>(static_cast<uintptr_t>(*reinterpret_cast<volatile int*>(0x10)));
+    };
+    result = rehearse(crashing, world.ecs(), world.action(), steps);
+    CHECK(result.must_stop && find_difference(before.chests, now()).empty());
+    CHECK(!rehearse(r.api, world.ecs(), nullptr, steps).problem.empty());
+
+    // The description of another item is refused.
+    auto mixed_up = before.chests;
+    mixed_up[0].cells[3].stack.info = ore.info;
+    CHECK(!make_steps(mixed_up, plan).problem.empty());
+
+    // A plan for other chests is refused.
+    auto wrong = plan;
+    wrong.moves[0].stack.amount += 1;
+    CHECK(!make_steps(before.chests, wrong).problem.empty());
+    wrong = plan;
+    wrong.moves[0].stack.slot = 99;
+    CHECK(!make_steps(before.chests, wrong).problem.empty());
+    CHECK(find_difference(before.chests, {}) == "the number of chests has changed");
+}
+
 // The real lookup of the game reads texts. With a dump of the real texts of one
 // language it also prints every name in that language.
 void test_real_texts(uint8_t* module, uint8_t* sort_routine, const Rules& rules, const std::string& csv,
@@ -801,6 +922,7 @@ void test_real_game(const char* path, const Rules& rules, const std::string& csv
     routine(by_hook.data(), by_hook.data() + by_hook.size(), false);
     CHECK(g_hook_calls == 1);
     CHECK(std::memcmp(by_game.data(), by_hook.data(), bytes) == 0);
+    test_real_transfer(module);
     test_real_lookups(module, target, rules, csv);
     test_real_texts(module, target, rules, csv, texts, language);
     // The jump placed inside the dead routine must not break its replacement.
