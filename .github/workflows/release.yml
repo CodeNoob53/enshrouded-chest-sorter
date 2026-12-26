@@ -26,8 +26,9 @@ jobs:
       - run: ctest --test-dir build -C Release --output-on-failure
       - name: Package
         run: |
-          mkdir -p dist/package
-          cp build/Release/dinput8.dll config/chest-sorter.ini README.md README.uk.md LICENSE dist/package/
+          mkdir -p dist/package/plugins
+          cp build/Release/chest-sorter.asi config/chest-sorter.ini config/chest-names.csv dist/package/plugins/
+          cp README.md README.uk.md LICENSE dist/package/
           (cd dist/package && 7z a "../enshrouded-chest-sorter-$VERSION.zip" .)
           (cd dist && sha256sum "enshrouded-chest-sorter-$VERSION.zip" > SHA256SUMS.txt)
       - name: Publish
