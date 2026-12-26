@@ -464,9 +464,50 @@ Plan carry_out(std::vector<Chest>& chests) {
         plan.no_space = waiting;
         return any;
     };
-    do {
-        run(Pass::Best);
-    } while (run(Pass::Fallback));
+    // A stack that found no room gets the slot of another one that suits a
+    // different chest just as well: armor stays out of the chest for equipment
+    // while weapons lie there and the chest for weapons has free slots.
+    const auto make_room = [&](const Move& stuck) {
+        const auto& home = chests[stuck.from].stacks;
+        const auto same = [&](const ChestStack& s) {
+            return s.item_id == stuck.stack.item_id && s.instance_id == stuck.stack.instance_id &&
+                   s.amount == stuck.stack.amount && s.slot == stuck.stack.slot && s.move == stuck.stack.move;
+        };
+        if (std::none_of(home.begin(), home.end(), same)) return false;
+        for (const auto to : targets_for(chests, stuck.from, stuck.stack, Pass::Fallback)) {
+            for (size_t i = 0; i < chests[to].stacks.size(); ++i) {
+                const auto other = chests[to].stacks[i];
+                if (other.move == kMixed || fit(chests[to], other) == kWrong) continue;
+                for (size_t place = 0; place < chests.size(); ++place) {
+                    if (place == to || place == stuck.from || fit(chests[place], other) > fit(chests[to], other)) continue;
+                    if (other.move < plan.moves.size() && plan.moves[other.move].from == place) continue;
+                    auto trial = chests[place];
+                    auto moving = other;
+                    moving.move = other.move < plan.moves.size() ? other.move : plan.moves.size();
+                    if (!put(trial, moving)) continue;
+                    chests[place] = std::move(trial);
+                    record(plan, to, place, other);
+                    chests[to].stacks.erase(chests[to].stacks.begin() + static_cast<ptrdiff_t>(i));
+                    // The freed slot is for this stack.
+                    auto& from = chests[stuck.from].stacks;
+                    moving = stuck.stack;
+                    moving.move = stuck.stack.move < plan.moves.size() ? stuck.stack.move : plan.moves.size();
+                    put(chests[to], moving);
+                    record(plan, stuck.from, to, stuck.stack);
+                    from.erase(std::find_if(from.begin(), from.end(), same));
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    for (bool changed = true; changed;) {
+        do {
+            run(Pass::Best);
+        } while (run(Pass::Fallback));
+        const auto stuck = plan.no_space;
+        changed = std::any_of(stuck.begin(), stuck.end(), make_room);
+    }
     return plan;
 }
 
