@@ -5,6 +5,13 @@ project follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- Group creature drops and crafting materials by use. Separate animal bait,
+  antidotes and poison spells, and recognise more statues, cabinets and thrones.
+- Sort the summoning staff with tools, wallpaper recipes with furniture and
+  piglet feed with other feed. Snowballs no longer count as fireworks.
+
 ## [0.4.0] - 2026-12-26
 
 Game revision 1326332 (Steam build 27410447). The names were checked in a running

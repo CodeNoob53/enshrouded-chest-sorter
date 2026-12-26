@@ -62,6 +62,15 @@ Patterns use the internal names of items. To list them for your copy of the game
 python tools/dump_items.py "<game folder>" items.csv
 ```
 
+The default rules use crafting menus and recipes as a guide. Paper reed goes
+with plant fibre in Cloth because both can make string. Trophies holds trophy
+parts such as boss heads. Most other creature drops go to Animal parts.
+Spider glands go to Alchemy because both recipes make potions.
+
+The mod reads item names and categories at sort time. It does not load a
+recipe database. When updating the defaults, keep your own switches in
+`[chests]` and update `chest-names.csv` alongside the rules.
+
 ## Subgroups
 
 Section `[subgroups]`: a narrower kind inside a group.
