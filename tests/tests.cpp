@@ -273,6 +273,7 @@ void test_assign_groups(const Rules& rules, const std::string& ini, const std::s
     };
     uint32_t seed = 1, stuck = 0, moves = 0;
     std::array<size_t, 4> later{}, later_unnamed{};
+    size_t settled_moves = 0, restless = 0;
     const auto next = [&](uint32_t limit) { return (seed = seed * 1103515245u + 12345u) / 65536u % limit; };
     for (int round = 0; round < 300; ++round) {
         std::vector<Chest> base;
@@ -339,6 +340,15 @@ void test_assign_groups(const Rules& rules, const std::string& ini, const std::s
             CHECK(total(unnamed) == total(base));
             turn += next_plan.moves.size();
         }
+        // With plan_base the second time has nothing to do, unless there was no room.
+        auto settled = base;
+        for (auto& c : settled) c = {c.id, c.name, {}, {}, true, c.slots, c.stacks};
+        const auto first = plan_base(settled, rules, names, {}, balance);
+        CHECK(apply(settled, first) && total(settled) == total(base));
+        for (auto& c : settled) c = {c.id, c.name, {}, {}, true, c.slots, c.stacks};
+        const auto once_more = plan_base(settled, rules, names, {}, balance).moves.size();
+        settled_moves += once_more;
+        restless += once_more != 0;
         // The same with the chests renamed.
         for (size_t turn = 0; turn < later.size(); ++turn) {
             for (auto& c : after) {
@@ -356,6 +366,9 @@ void test_assign_groups(const Rules& rules, const std::string& ini, const std::s
     }
     std::printf("300 crowded bases: %u moves, %u without space, then %zu, %zu, %zu, %zu moves\n", moves, stuck, later[0], later[1],
                 later[2], later[3]);
+    // Two results that take turns are possible, but must stay very rare.
+    std::printf("planned to stay: %zu bases move %zu stacks again\n", restless, settled_moves);
+    CHECK(restless <= 1 && settled_moves <= 3);
     std::printf("without names: %zu, %zu, %zu, %zu moves\n", later_unnamed[0], later_unnamed[1], later_unnamed[2], later_unnamed[3]);
 }
 
@@ -918,6 +931,19 @@ void test_real_transfer(uint8_t* module) {
     no_room.moves.push_back({5, 4, {kWood, 0, 50, 50, 0, "x", kNoGroup, kNoGroup, 0}});
     finished = distribute(r.game, r.api, large.ecs(), large.action(), many_after, no_room);
     CHECK(!finished.problem.empty() && !finished.must_stop && finished.moved.empty() && finished.left.size() == 1);
+
+    // Incomplete stacks are merged first, only where the player allows it.
+    FakeWorld untidy;
+    untidy.add_item(kOre, ore.info);
+    untidy.add_chest(31, "", {{kOre, 30, 0}, {kOre, 100, 0}, {kOre, 40, 0}});
+    untidy.add_chest(32, "", {{kOre, 30, 0}, {kOre, 40, 0}}, 1, false);
+    untidy.open(31);
+    auto merged = read_base(r.game, untidy.ecs(), untidy.action()).chests;
+    const auto unmerged = merged;
+    CHECK(merge_stacks(r.game, untidy.ecs(), untidy.action(), merged).empty());
+    CHECK(merged[0].cells[1].stack.amount == 70 && merged[0].cells[2].stack.item_id == 0);
+    CHECK(find_missing(unmerged, merged).empty() && merged[1].cells[1].stack.amount == 40);
+    CHECK(!merge_stacks(crashing_sort, untidy.ecs(), untidy.action(), merged = unmerged).empty());
 
     // A plan for other chests is refused.
     auto wrong = plan;

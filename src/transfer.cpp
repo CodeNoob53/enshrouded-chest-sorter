@@ -306,6 +306,30 @@ std::string find_missing(const std::vector<RawChest>& before, const std::vector<
     return {};
 }
 
+namespace {
+
+// Lets the game sort these chests. chests is what they all hold and is read
+// again. Returns what went wrong, then nothing more may be moved.
+std::string sort_chests(const GameApi& game, void* ecs, const uint8_t* action, const std::set<uint32_t>& ids,
+                        std::vector<RawChest>& chests) {
+    alignas(16) uint8_t copy[kActionSize];
+    if (!copy_action(action, copy)) return "the parameters of the game are unreadable";
+    for (const auto id : ids) {
+        alignas(16) uint8_t input[0x100]{};
+        const void* const address = input;
+        std::memcpy(input + kInputTargetInventory, &id, sizeof id);
+        std::memcpy(copy + kActionInput, &address, sizeof address);
+        if (!sort_guarded(game, ecs, copy)) return "an error inside the game while it sorted a chest";
+    }
+    auto sorted = read_base(game, ecs, action);
+    const auto missing = sorted.problem.empty() ? find_missing(chests, sorted.chests) : sorted.problem;
+    if (!missing.empty()) return "after sorting " + missing;
+    chests = std::move(sorted.chests);
+    return {};
+}
+
+}  // namespace
+
 Distribution distribute(const GameApi& game, const TransferApi& api, void* ecs, const uint8_t* action,
                         const std::vector<RawChest>& before, const Plan& plan) {
     Distribution result;
@@ -343,21 +367,21 @@ Distribution distribute(const GameApi& game, const TransferApi& api, void* ecs, 
 
     std::set<uint32_t> changed;
     for (const auto& move : result.moved) changed.insert({before[move.from].id, before[move.to].id});
-    const auto stop = [&](const std::string& why) {
-        result.problem += (result.problem.empty() ? "" : "; ") + why;
+    if (const auto problem = sort_chests(game, ecs, action, changed, chests); !problem.empty()) {
+        result.problem += (result.problem.empty() ? "" : "; ") + problem;
         result.must_stop = true;
-        return result;
-    };
-    alignas(16) uint8_t copy[kActionSize];
-    if (!copy_action(action, copy)) return stop("the parameters of the game are unreadable");
-    for (const auto id : changed) {
-        alignas(16) uint8_t input[0x100]{};
-        const void* const address = input;
-        std::memcpy(input + kInputTargetInventory, &id, sizeof id);
-        std::memcpy(copy + kActionInput, &address, sizeof address);
-        if (!sort_guarded(game, ecs, copy)) return stop("an error inside the game while it sorted a chest");
     }
-    const auto sorted = read_base(game, ecs, action);
-    const auto missing = sorted.problem.empty() ? find_missing(chests, sorted.chests) : sorted.problem;
-    return missing.empty() ? result : stop("after sorting " + missing);
+    return result;
+}
+
+std::string merge_stacks(const GameApi& game, void* ecs, const uint8_t* action, std::vector<RawChest>& chests) {
+    std::set<uint32_t> untidy;
+    for (const auto& chest : chests) {
+        std::set<uint32_t> parts;  // items with a stack that is not full
+        for (const auto& [inventory, index, stack] : chest.cells) {
+            if (!chest.accepts_deposits || stack.item_id == 0 || stack.instance_id || stack.amount >= max_stack(stack.info)) continue;
+            if (!parts.insert(stack.item_id).second) untidy.insert(chest.id);
+        }
+    }
+    return untidy.empty() ? std::string() : sort_chests(game, ecs, action, untidy, chests);
 }

@@ -18,6 +18,7 @@ struct ChestStack {
     uint32_t category = kNoGroup;
     uint32_t slot = UINT32_MAX;  // where it lies now
     std::string title;           // the name the player sees
+    size_t move = SIZE_MAX;      // used while planning: the move that brought it here
 };
 
 struct Chest {
@@ -58,3 +59,9 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
 
 // Works out where the stacks belong. Nothing is moved.
 Plan plan_distribution(std::vector<Chest> chests);
+
+// Both together, and such that sorting once more moves nothing or as little as
+// possible: what lies where has an influence on what a chest is chosen for.
+// Without options.assign the chests keep the groups they have.
+Plan plan_base(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names, const ChestOptions& options = {},
+               const Balance& balance = {});

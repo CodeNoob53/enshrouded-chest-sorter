@@ -59,6 +59,11 @@ std::string find_difference(const std::vector<RawChest>& before, const std::vect
 // Compares what every chest holds, no matter in which slot.
 std::string find_missing(const std::vector<RawChest>& before, const std::vector<RawChest>& after);
 
+// Sorts the chests with several incomplete stacks of one item, so that the plan
+// knows how much room there really is. chests is read again. Returns an empty
+// string, or what went wrong: then do not move anything more.
+std::string merge_stacks(const GameApi& game, void* ecs, const uint8_t* action, std::vector<RawChest>& chests);
+
 struct Distribution {
     std::string problem;      // empty if everything went as planned
     bool must_stop = false;   // the chests are not as expected, do not move anything more

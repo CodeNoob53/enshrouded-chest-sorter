@@ -102,6 +102,15 @@ std::string read_names_csv() {
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
+void stop_moving(const std::string& reason, bool ukrainian) {
+    g_can_transfer = false;
+    log((ukrainian ? "УВАГА: щось пішло не за планом, перенесення вимкнене до перезапуску гри. Перевірте ящики, і якщо "
+                     "чогось бракує, поверніть копію збереження. Причина: "
+                   : "WARNING: something has not gone as planned, moving is off until the game is started again. Look into "
+                     "the chests and restore your save if anything is missing. Reason: ") +
+        reason);
+}
+
 // Lets the game carry out the plan and tells the player what has happened.
 void move_items(void* ecs, const uint8_t* action, const std::vector<RawChest>& raw, const std::vector<Chest>& chests,
                 const Plan& plan, const ChestNames& names, bool ukrainian) {
@@ -117,12 +126,7 @@ void move_items(void* ecs, const uint8_t* action, const std::vector<RawChest>& r
         log(report(chests, {result.moved, plan.no_space}, names, ukrainian, true));
     }
     if (result.must_stop) {
-        g_can_transfer = false;
-        log(say("УВАГА: щось пішло не за планом, перенесення вимкнене до перезапуску гри. Перевірте ящики, і якщо "
-                "чогось бракує, поверніть копію збереження. Причина: ",
-                "WARNING: something has not gone as planned, moving is off until the game is started again. Look into "
-                "the chests and restore your save if anything is missing. Reason: ") +
-            result.problem);
+        stop_moving(result.problem, ukrainian);
     } else if (!result.problem.empty()) {
         log((result.moved.empty() ? say("Не вийшло перенести, усе лишилося як було. Причина: ",
                                         "Moving has not worked, everything is as before. Reason: ")
@@ -138,7 +142,7 @@ void move_items(void* ecs, const uint8_t* action, const std::vector<RawChest>& r
 // Works out what belongs where in the chests of the base, moves it if the player
 // wants this, and writes it to the log.
 void distribute_items(void* ecs, const uint8_t* action) {
-    const auto snapshot = read_base(g_game, ecs, action);
+    auto snapshot = read_base(g_game, ecs, action);
     const auto language = g_game_text.language();
     const bool ukrainian = language == "uk-UA";
     if (!snapshot.problem.empty()) {
@@ -161,9 +165,14 @@ void distribute_items(void* ecs, const uint8_t* action) {
     for (const auto& raw : snapshot.chests) {
         if (!raw.name_problem.empty()) log("Chest #" + std::to_string(raw.id) + ": " + raw.name_problem);
     }
+    if (g_options.move_items && g_can_transfer) {
+        if (const auto problem = merge_stacks(g_game, ecs, action, snapshot.chests); !problem.empty()) {
+            stop_moving(problem, ukrainian);
+            return;
+        }
+    }
     auto chests = make_chests(snapshot.chests, g_rules, names, game_text);
-    if (g_options.assign) assign_groups(chests, g_rules, names, g_options, g_balance);
-    const auto plan = plan_distribution(chests);
+    const auto plan = plan_base(chests, g_rules, names, g_options, g_balance);
     if (g_options.move_items) {
         move_items(ecs, action, snapshot.chests, chests, plan, names, ukrainian);
     } else {

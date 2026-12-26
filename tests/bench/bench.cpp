@@ -312,15 +312,15 @@ struct Bench {
         };
         Sums at_start;
         for (int press = 0; press < 3; ++press) {
-            const auto before = read_base(game, world.ecs(), world.action());
+            auto before = read_base(game, world.ecs(), world.action());
             if (!before.problem.empty() || !before.opened_is_in_base) {
                 problem("cannot read the base " + before.problem);
                 return result;
             }
             if (press == 0) at_start = sums(before.chests);
+            if (const auto wrong = merge_stacks(game, world.ecs(), world.action(), before.chests); !wrong.empty()) problem(wrong);
             auto chests = make_chests(before.chests, setup.rules, names, text);
-            if (setup.options.assign) assign_groups(chests, setup.rules, names, setup.options, setup.balance);
-            const auto plan = plan_distribution(chests);
+            const auto plan = plan_base(chests, setup.rules, names, setup.options, setup.balance);
             const auto done = distribute(game, api, world.ecs(), world.action(), before.chests, plan);
             const auto after = read_base(game, world.ecs(), world.action());
             if (!done.problem.empty()) problem(done.problem);

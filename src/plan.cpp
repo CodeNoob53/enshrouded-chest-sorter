@@ -32,6 +32,9 @@ bool can_merge(const ChestStack& a, const ChestStack& b) {
     return a.item_id == b.item_id && a.instance_id == 0 && b.instance_id == 0 && a.amount < a.max_amount;
 }
 
+// The move of a stack that was merged or divided on its way. It stays there.
+constexpr size_t kMixed = SIZE_MAX - 1;
+
 // Puts the whole stack into the chest or changes nothing.
 bool put(Chest& chest, ChestStack stack) {
     uint32_t room = 0;
@@ -40,8 +43,11 @@ bool put(Chest& chest, ChestStack stack) {
     for (auto& s : chest.stacks) {
         if (!can_merge(s, stack)) continue;
         const auto part = std::min(stack.amount, s.max_amount - s.amount);
+        if (part == 0) continue;
         s.amount += part;
         stack.amount -= part;
+        stack.move = kMixed;
+        if (s.move != SIZE_MAX) s.move = kMixed;
         if (stack.amount == 0) return true;
     }
     chest.stacks.push_back(std::move(stack));
@@ -50,10 +56,11 @@ bool put(Chest& chest, ChestStack stack) {
 
 // In the first pass every stack goes only to the chests that suit it best. In
 // the second one a stack that found no room there may go to a general chest.
-// This way no stack moves twice.
+// If its best chest gets room later, it is sent there instead.
 enum class Pass { Best, Fallback };
 
 bool may_move(const std::vector<Chest>& chests, size_t from, size_t to, const ChestStack& stack, Pass pass) {
+    if (stack.move == kMixed) return false;
     const auto now = fit(chests[from], stack), there = fit(chests[to], stack);
     if (there >= now) return false;
     if (pass == Pass::Fallback) return now == kWrong;
@@ -147,6 +154,17 @@ std::string name_for(const std::vector<uint32_t>& groups, const Rules& rules, co
                                                                                     : std::string();
 }
 
+// Writes the move down. If the stack has moved before, it goes to the new chest
+// at once: every stack moves only once. Returns the number of the move.
+size_t record(Plan& plan, size_t from, size_t to, const ChestStack& stack) {
+    if (stack.move < plan.moves.size()) {
+        plan.moves[stack.move].to = to;
+        return stack.move;
+    }
+    plan.moves.push_back({from, to, stack});
+    return plan.moves.size() - 1;
+}
+
 bool exchange(std::vector<Chest>& chests, const std::vector<Move>& waiting, Pass pass, Plan& plan) {
     std::vector<char> visited(chests.size());
     std::vector<size_t> ring;
@@ -159,14 +177,15 @@ bool exchange(std::vector<Chest>& chests, const std::vector<Move>& waiting, Pass
         auto& stacks = chests[move.from].stacks;
         stacks.erase(std::find_if(stacks.begin(), stacks.end(), [&](const ChestStack& s) {
             return s.item_id == move.stack.item_id && s.instance_id == move.stack.instance_id &&
-                   s.amount == move.stack.amount && s.slot == move.stack.slot;
+                   s.amount == move.stack.amount && s.slot == move.stack.slot && s.move == move.stack.move;
         }));
     }
     for (size_t k = 0; k < ring.size(); ++k) {
-        auto move = waiting[ring[k]];
-        move.to = waiting[ring[(k + 1) % ring.size()]].from;
-        put(chests[move.to], move.stack);
-        plan.moves.push_back(move);
+        const auto& move = waiting[ring[k]];
+        const auto to = waiting[ring[(k + 1) % ring.size()]].from;
+        auto stack = move.stack;
+        stack.move = record(plan, move.from, to, stack);
+        put(chests[to], stack);
     }
     return true;
 }
@@ -367,6 +386,27 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
         if (!best) break;
         take(std::get<3>(*best), group);
     }
+    // Chests of one size swap their roles if more stacks can stay where they are.
+    const auto stay = [&](size_t chest, const std::vector<uint32_t>& groups) {
+        Chest role;
+        role.groups = groups;
+        role.accepts_deposits = true;
+        const auto& stacks = chests[chest].stacks;
+        return std::count_if(stacks.begin(), stacks.end(), [&](const ChestStack& s) { return fit(role, s) != kWrong; });
+    };
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (size_t x = 0; x < open.size(); ++x) {
+            for (size_t y = x + 1; y < open.size(); ++y) {
+                const auto i = open[x], j = open[y];
+                auto &a = chests[i].groups, &b = chests[j].groups;
+                if (chests[i].slots != chests[j].slots || stay(i, a) + stay(j, b) >= stay(i, b) + stay(j, a)) continue;
+                std::swap(a, b);
+                changed = true;
+            }
+        }
+    }
+
     for (size_t i = 0; i < chests.size(); ++i) {
         const bool is_open = std::find(open.begin(), open.end(), i) != open.end();
         if (!is_open && chests[i].groups.size() == groups_by_name[i]) continue;
@@ -383,9 +423,14 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
     }
 }
 
-Plan plan_distribution(std::vector<Chest> chests) {
+namespace {
+
+// Moves the stacks inside of chests and returns what was moved.
+Plan carry_out(std::vector<Chest>& chests) {
     Plan plan;
-    for (const auto pass : {Pass::Best, Pass::Fallback}) {
+    // Returns whether anything has moved.
+    const auto run = [&](Pass pass) {
+        bool any = false;
         std::vector<Move> waiting;
         // A move can free the slot another stack is waiting for, so repeat
         // until nothing changes. Every move improves the fit, so this ends.
@@ -398,10 +443,13 @@ Plan plan_distribution(std::vector<Chest> chests) {
                 for (size_t i = 0; i < stacks.size();) {
                     const auto stack = stacks[i];
                     const auto targets = targets_for(chests, from, stack, pass);
+                    const auto next = stack.move < plan.moves.size() ? stack.move : plan.moves.size();
+                    auto moving = stack;
+                    moving.move = next;
                     const auto to = std::find_if(targets.begin(), targets.end(),
-                                                 [&](size_t target) { return put(chests[target], stack); });
+                                                 [&](size_t target) { return put(chests[target], moving); });
                     if (to != targets.end()) {
-                        plan.moves.push_back({from, *to, stack});
+                        record(plan, from, *to, stack);
                         stacks.erase(stacks.begin() + static_cast<ptrdiff_t>(i));
                         changed = true;
                         continue;
@@ -411,8 +459,49 @@ Plan plan_distribution(std::vector<Chest> chests) {
                 }
             }
             if (!changed) changed = exchange(chests, waiting, pass, plan);
+            any |= changed;
         }
         plan.no_space = waiting;
-    }
+        return any;
+    };
+    do {
+        run(Pass::Best);
+    } while (run(Pass::Fallback));
     return plan;
+}
+
+}  // namespace
+
+Plan plan_distribution(std::vector<Chest> chests) { return carry_out(chests); }
+
+Plan plan_base(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names, const ChestOptions& options,
+               const Balance& balance) {
+    if (!options.assign) return plan_distribution(chests);
+    constexpr int kAttempts = 12;
+    const auto original = chests;
+    auto candidate = original;
+    assign_groups(candidate, rules, names, options, balance);
+    Plan best;
+    size_t least = SIZE_MAX;
+    for (int attempt = 0; attempt < kAttempts && least; ++attempt) {
+        auto after = candidate;
+        auto plan = carry_out(after);
+        // What would the next sort do with this result?
+        for (size_t i = 0; i < after.size(); ++i) {
+            after[i].groups = original[i].groups;
+            after[i].suggested_name = original[i].suggested_name;
+            after[i].assigned = after[i].spare = false;
+        }
+        assign_groups(after, rules, names, options, balance);
+        const auto again = plan_distribution(after).moves.size();
+        if (again < least) {
+            least = again;
+            chests = candidate;
+            best = std::move(plan);
+        }
+        // Try to go there at once.
+        for (size_t i = 0; i < after.size(); ++i) after[i].stacks = original[i].stacks;
+        candidate = std::move(after);
+    }
+    return best;
 }
