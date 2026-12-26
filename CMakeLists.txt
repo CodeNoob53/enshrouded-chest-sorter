@@ -26,7 +26,9 @@ add_library(sorter STATIC
   src/sorter.cpp
   src/hook.cpp
   src/scan.cpp
-  src/base_chests.cpp)
+  src/base_chests.cpp
+  src/chest_names.cpp
+  src/game_text.cpp)
 target_include_directories(sorter PUBLIC src ${CMAKE_BINARY_DIR}/generated)
 
 add_library(dinput8 SHARED src/dllmain.cpp src/proxy.cpp src/dinput8.def src/version.rc)

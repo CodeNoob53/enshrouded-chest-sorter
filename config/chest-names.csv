@@ -1,0 +1,106 @@
+﻿group,game text,en,uk
+Weapons,0x47FB9299,Weapons,
+Shields,0xF66BC038,Shields,
+Armor,0x05C2D40F,Armor,
+Jewelry,,Jewelry,Прикраси
+Other equipment,,Other equipment,Інше спорядження
+Arrows,0x0B9ACF86,Arrows,
+Spells,0x59263D48,Spells,
+Other ammunition,,Other ammunition,Інші боєприпаси
+Weapon gems,0xFEF90C31,Weapon gems,
+Tools,0xCA238EA3,Tools,
+Potions,0x7D5F6617,Potions,
+Consumables,0x5F6F0343,Consumables,
+Cooked food,0x0A898A18,Cooked food,
+Raw food,0x24B0A600,Raw food,
+Animal food,,Animal food,Корм
+Other food,,Other food,Інша їжа
+Cooking,,Cooking,Кулінарія
+Ore,,Ore,Руда
+Metal,,Metal,Метал
+Wood,0x2BE4BAB5,Wood,
+Stone and glass,0x142F30E8,Stone and glass,
+Gemstones,0xDB481725,Gemstones,
+Cloth,0x8F6F4204,Cloth,
+Leather,0x6B8D6FB7,Leather,
+Plants,0xECE1ACD5,Plants,
+Shroud,0x1207729A,Shroud,
+Animal parts,,Animal parts,Частини тварин
+Trophies,0xFAC0BE1E,Trophies,Трофеї
+Essences,,Essences,Есенції
+Terrain,0x51B9210C,Terrain,
+Alchemy,,Alchemy,Алхімія
+Other materials,0x2CCC4A6D,Other materials,
+Seedlings,0xA0FE18C3,Seedlings,
+Building,0x04809CE5,Building,
+Furniture,0x838761A2,Furniture,
+Collectibles,0xC24A877A,Collectibles,
+Everything else,0x08D8DF25,Everything else,
+Daggers,0x3B1952D8,Daggers,
+Great swords,0xF65E55DB,Great swords,Дворучні мечі
+Swords,0x5F292D34,Swords,Мечі
+Great axes,0x40EFF72F,Great axes,Дворучні сокири
+Axes,0x31FEF16F,Axes,Сокири
+Maces,0x21870019,Maces,Булави
+Hammers,0x4EDCBDDA,Hammers,Молоти
+Bows,0xF70DB6CB,Bows,
+Wands,0x3EC91CFB,Wands,
+Staves,0x2429235E,Staves,
+Grenades,0x05436908,Grenades,
+Warrior armor,0x804510C9,Warrior armor,Обладунки воїна
+Ranger armor,0x115425BF,Ranger armor,Обладунки рейнджера
+Mage armor,0x24BBF01F,Mage armor,Обладунки мага
+Fire spells,0x45CF66DC,Fire spells,Вогняні закляття
+Ice spells,0x86E57D47,Ice spells,Крижані закляття
+Lightning spells,0xBDA19336,Lightning spells,Закляття блискавки
+Healing spells,0x671022CB,Healing spells,Закляття зцілення
+Health potions,0xC0BDDA38,Health potions,
+Mana potions,0x478EC2B9,Mana potions,
+Bandages,0xB70ECB75,Bandages,
+Raw meat,0x0C89E7BB,Raw meat,
+Fish,0x02014DC8,Fish,
+Fruit,0x71B14D63,Fruit,
+Vegetables,0x48ACFCCD,Vegetables,
+Herbs,0xE9CEB74D,Herbs,
+Twigs,0xA811D792,Twigs,
+Logs,0x54F69AC6,Logs,Колоди
+Planks,0x5884097B,Planks,Дошки
+Hardwood,0x0615D222,Hardwood,
+Coal,0x104004C3,Coal,
+Copper ore,0x205A4EDD,Copper ore,
+Tin ore,0x0B6966E5,Tin ore,
+Iron ore,0x0FB86A3D,Iron ore,
+Silver ore,0x0CF9B16D,Silver ore,
+Gold ore,0x947CA184,Gold ore,
+Celesthium ore,0x682C85AA,Celesthium ore,
+Bars,,Bars,Злитки
+Nails,0x20F8E292,Nails,
+Glass,0x722CD9A3,Glass,
+Bones,0xB8328C48,Bones,
+Scales,,Scales,Луска
+Beds,0xCBEF7E8C,Beds,
+Tables,0x90BCC9EC,Tables,
+Chairs,0x90FB240C,Chairs,
+Benches,0xA8FA7C25,Benches,
+Lighting,0x67442CC6,Lighting,
+Shelves,0x563C899F,Shelves,
+Doors,0x85A42A14,Doors,
+Windows,0x50121886,Windows,
+Fences,0x8DC26064,Fences,
+Pots,0x28C71A24,Pots,
+Statues,0xA533431E,Statues,
+Banners,0x24FCDEA9,Banners,
+Storage,0x8BF6A685,Storage,
+Workshops,0x0AEA0F4B,Workshops,
+Sparkworks,0xF05F006C,Sparkworks,
+Farm animals,0xDE66ACD1,Animal husbandry,
+Costumes,0xDC789036,Costumes,
+Wards,0xA7E2A50C,Wards,
+Musical instruments,,Musical instruments,Музичні інструменти
+Fishing bait,0x1D9703DD,Fishing bait,
+Fireworks,,Fireworks,Феєрверки
+Equipment,0x4A0581F7,Equipment,
+Ammunition,0x28460C1E,Ammunition,
+Supplies,0x4A388F8A,Supplies,
+Resources,0x04A39A40,Resources,
+Construction,0xEFDEB451,Construction,
