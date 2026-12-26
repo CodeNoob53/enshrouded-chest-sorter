@@ -76,7 +76,7 @@ void test_parse() {
     CHECK(rules.group_name(0) == "Ore");
     CHECK(rules.place("T1_Rock", kMaterials).pattern == 1);
     CHECK(rules.place("Anything", kWeapons).group == 1);
-    CHECK(rules.place("Anything", 255).group == 2);
+    CHECK(rules.place("Anything", 255).group == kNoGroup);
     CHECK(Rules::parse("").size() == 0);
 }
 
