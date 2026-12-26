@@ -130,6 +130,7 @@ void read_reference(Base& base, const fs::path& path, const std::vector<Item>& i
         const auto found = by_name.find(line.substr(space + 1));
         if (found == by_name.end()) fail("unknown item " + std::string(line));
         base.chests.back().stacks.push_back({found->second, static_cast<uint32_t>(std::stoul(std::string(line)))});
+        if (base.chests.back().stacks.size() > kSlots) fail("a chest of " + path.string() + " holds more than fits");
     });
 }
 

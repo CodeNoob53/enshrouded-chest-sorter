@@ -114,6 +114,12 @@ chest =
 319 Ammo_T1_Arrow_Scrap_lvl10
 chest = Руда
 25 Material_T2_Ore_Copper
+38 Material_T1_Stone_Flint
+4 Material_T6_PaperReed
+1 Tool_T1_Rake_Scrappy
+1 Tool_T1_WateringCan
+83 Material_T1_Bonemeal
+5 Food_T1_processed_fruit_Dried_RedBerry
 chest = Дерево
 3 Material_TX_Trophy_Fell_Heavy_head
 29 Material_T2_Token_WeaponUpgrade_Rune02
