@@ -185,6 +185,37 @@ bool exchange(std::vector<Chest>& chests, const std::vector<Move>& waiting, Pass
     return true;
 }
 
+// Only refine the displayed name. Category fallback in fit() is independent
+// of the label, and the names are based on the simulated final stacks.
+void distinguish(std::vector<Chest>& plan, const std::vector<Chest>& after, const Rules& rules, const ChestNames& names) {
+    std::map<std::string, size_t> counts;
+    for (const auto& c : plan) ++counts[c.suggested_name];
+    for (size_t i = 0; i < plan.size(); ++i) {
+        auto& c = plan[i];
+        if (!c.assigned || c.only_item || c.suggested_name.empty() || counts[c.suggested_name] < 2) continue;
+        std::set<uint32_t> groups;
+        for (const auto& stack : after[i].stacks) groups.insert(stack.group);
+        if (groups.empty() || groups.count(kNoGroup)) continue;
+        const auto category = rules.category(*groups.begin());
+        if (category == kNoGroup || !std::all_of(groups.begin(), groups.end(), [&](auto g) {
+                return rules.category(g) == category;
+            })) continue;
+        if (groups.size() == 1) {
+            // Distinguish two "Weapons" chests by the kinds actually inside.
+            groups.clear();
+            for (const auto& stack : after[i].stacks) {
+                groups.insert(stack.subgroup == kNoGroup ? stack.group : stack.subgroup);
+            }
+        }
+        std::string label;
+        for (auto g : groups) {
+            if (!label.empty()) label += ", ";
+            label += names.display_name(g);
+        }
+        if (label.size() <= 256) c.suggested_name = label;
+    }
+}
+
 }  // namespace
 
 void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names,
@@ -417,6 +448,23 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
         }
         if (best == chests.size()) break;
         take(best, group);
+        // With fewer chests than groups, reserve space for the closest
+        // partner before another empty chest separates the pair.
+        if (group >= rules.size() || demand[group] || !room[best] || named[group] ||
+            !balance.pair_categories.contains(rules.category(group))) continue;
+        const auto free = std::count_if(open.begin(), open.end(), [&](auto i) { return chests[i].groups.empty(); });
+        if (std::count_if(demand.begin(), demand.end(), [](auto n) { return n > 0; }) <= free) continue;
+        uint32_t partner = kNoGroup;
+        int best_score = balance.same_category + std::max(0, balance.already_there);
+        for (uint32_t other = 0; other < rules.size(); ++other) {
+            if (!demand[other] || demand[other] > room[best] || named[other] || !related(group, other)) continue;
+            const auto score = balance.affinity(group, other, rules);
+            if (score > best_score) {
+                partner = other;
+                best_score = score;
+            }
+        }
+        if (partner != kNoGroup) take(best, partner);
     }
 
     // The other groups share, largest first.
@@ -431,9 +479,19 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
             const auto& groups = chests[i].groups;
             const bool is_open = std::find(open.begin(), open.end(), i) != open.end();
             if (room[i] == 0 || !(is_open || (chests[i].takes_part() && may_take(i, group)))) continue;
-            // The least willing neighbour decides.
+            // Keep the penalty for an unsuitable neighbour, but also reward
+            // a close partner even if the chest contains unrelated materials.
             int score = groups.empty() ? balance.same_category : INT_MAX;
-            for (const auto g : groups) score = std::min(score, balance.affinity(g, group, rules));
+            const bool pair = balance.pair_categories.contains(rules.category(group));
+            int bonus = 0;
+            for (const auto g : groups) {
+                const auto affinity = balance.affinity(g, group, rules);
+                score = std::min(score, affinity);
+                if (pair && related(g, group)) bonus = std::max(bonus, affinity - balance.same_category);
+            }
+            if (pair && score >= balance.same_category) {
+                score = std::max(score, balance.same_category + bonus);
+            }
             if (shared(groups)) score += balance.shared_chest;
             // Swords and axes are both weapons, so they count as one group.
             std::set<uint32_t> inside;
@@ -600,6 +658,7 @@ Plan plan_base(std::vector<Chest>& chests, const Rules& rules, const ChestNames&
         if (again < least) {
             least = again;
             chests = candidate;
+            if (options.rename_chests) distinguish(chests, after, rules, names);
             best = std::move(plan);
         }
         // Try to go there at once.

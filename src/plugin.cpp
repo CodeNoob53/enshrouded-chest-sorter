@@ -207,6 +207,12 @@ void distribute_items(void* ecs, const uint8_t* action) {
     for (const auto& raw : snapshot.chests) {
         if (!raw.name_problem.empty()) log("Chest #" + std::to_string(raw.id) + ": " + raw.name_problem);
     }
+    if (g_options.log_plan && g_options.snapshot) {
+        std::ofstream file(g_directory / "chest-sorter.snapshot", std::ios::binary);
+        file << bench_snapshot(snapshot.chests);
+        file.close();
+        if (!file) log("Cannot write chest-sorter.snapshot");
+    }
     if (g_options.move_items && g_can_transfer) {
         if (const auto problem = tidy_chests(g_game, ecs, action, snapshot.chests, g_rules); !problem.empty()) {
             stop_moving(problem, ukrainian);

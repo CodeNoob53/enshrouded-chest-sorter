@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string_view>
 #include <utility>
 
@@ -15,6 +16,7 @@ public:
     // How willingly two groups share a chest, usually 0..100.
     int affinity(uint32_t a, uint32_t b, const Rules& rules) const;
 
+    std::set<uint32_t> pair_categories;  // reserve room for close partners in these categories
     int same_category = 50;   // for pairs that [affinity] does not mention
     int other_category = 0;   // the same, if the categories differ
     int shared_chest = 30;    // the chest is shared by several groups anyway

@@ -3,11 +3,15 @@
 #include <string_view>
 #include <vector>
 
+#include "base_chests.h"
 #include "chest_names.h"
 #include "plan.h"
 #include "rename.h"
 
 // What the player reads in chest-sorter.log, in Ukrainian or in English.
+
+// Input for sorter_bench before the mod moves stacks.
+std::string bench_snapshot(const std::vector<RawChest>& chests);
 
 // Which chests there are, what each one is for now and what goes where. chests
 // are as they were before moving, really_moved tells if the plan was carried out.
