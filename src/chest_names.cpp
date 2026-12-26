@@ -154,7 +154,7 @@ ChestOptions read_chest_options(std::string_view ini) {
         const auto word = fold(value);
         const bool on = word != L"no" && word != L"off" && word != L"false" && word != L"0";
         if (key == "log_plan") options.log_plan = on;
-        if (key == "move_items") options.move_items = value == "1" ? 1 : value == "2" ? 2 : 0;
+        if (key == "move_items") options.move_items = word == L"1";
         if (key == "assign") options.assign = on;
         if (key == "rename_chests") options.rename_chests = on;
         if (key == "rename_my_names") options.rename_my_names = on;

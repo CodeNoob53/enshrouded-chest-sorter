@@ -171,18 +171,6 @@ bool exchange(std::vector<Chest>& chests, const std::vector<Move>& waiting, Pass
     return true;
 }
 
-std::string label(const Chest& chest) {
-    const auto& name = chest.suggested_name.empty() ? chest.name : chest.suggested_name;
-    return "#" + std::to_string(chest.id) + (name.empty() ? "" : " \"" + name + "\"");
-}
-
-std::string line(const std::vector<Chest>& chests, const Move& move) {
-    const auto& item = move.stack.item_name;
-    return "    " + std::to_string(move.stack.amount) + " x " +
-           (item.empty() ? "item " + std::to_string(move.stack.item_id) : item) + ": " + label(chests[move.from]) +
-           " -> " + label(chests[move.to]) + "\n";
-}
-
 }  // namespace
 
 void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names,
@@ -419,39 +407,4 @@ Plan plan_distribution(std::vector<Chest> chests) {
         plan.no_space = waiting;
     }
     return plan;
-}
-
-std::string describe(const std::vector<Chest>& chests, const Plan& plan, const Rules& rules) {
-    std::string text = "Chests of this base: " + std::to_string(chests.size()) + "\n";
-    for (const auto& chest : chests) {
-        text += "    " + label(chest) + ": " + std::to_string(chest.stacks.size()) + " of " +
-                std::to_string(chest.slots) + " slots used, ";
-        if (chest.assigned) {
-            text += (chest.suggested_name.empty()        ? "no new name"
-                     : chest.suggested_name == chest.name ? "same name"
-                                                          : "new name") +
-                    std::string(", now ") +
-                    (chest.name.empty() ? "none" : "\"" + chest.name + "\"") + ", groups:";
-            for (const auto group : chest.groups) text += " [" + std::string(rules.group_name(group)) + "]";
-        } else if (chest.spare) {
-            text += "spare, would be emptied";
-        } else if (chest.name.empty()) {
-            text += "no name, left alone";
-        } else if (chest.groups.empty()) {
-            text += "name is not a group, left alone";
-        } else {
-            text += "groups:";
-            for (const auto group : chest.groups) text += " [" + std::string(rules.group_name(group)) + "]";
-        }
-        if (!chest.accepts_deposits) text += ", deposits are switched off, left alone";
-        text += "\n";
-    }
-    text += "Would move: " + std::to_string(plan.moves.size()) + " stacks\n";
-    for (const auto& move : plan.moves) text += line(chests, move);
-    if (!plan.no_space.empty()) {
-        text += "Would stay, no space: " + std::to_string(plan.no_space.size()) + " stacks\n";
-        for (const auto& move : plan.no_space) text += line(chests, move);
-    }
-    text.pop_back();  // the last line break
-    return text;
 }

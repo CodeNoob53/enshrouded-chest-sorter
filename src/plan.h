@@ -58,6 +58,3 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
 
 // Works out where the stacks belong. Nothing is moved.
 Plan plan_distribution(std::vector<Chest> chests);
-
-// Text for the log.
-std::string describe(const std::vector<Chest>& chests, const Plan& plan, const Rules& rules);

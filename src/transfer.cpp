@@ -4,7 +4,10 @@
 
 #include <algorithm>
 #include <cstring>
+#include <map>
 #include <memory>
+#include <set>
+#include <utility>
 
 #include "scan.h"
 
@@ -23,6 +26,12 @@ constexpr struct {
                    {0x38, 0x190}, {0x40, 0x168}, {0x48, 0x178}, {0x58, 0x158}};
 constexpr size_t kParametersSize = 0xF0;
 constexpr size_t kParameterEcs = 0x08;
+
+// To sort another chest the game gets a copy of its own parameters that names
+// this chest as the target. sortInventory reads nothing else from the input.
+constexpr size_t kActionSize = 0x1B8;
+constexpr size_t kActionInput = 0x10;
+constexpr size_t kInputTargetInventory = 0x74;
 
 struct Taken {
     uint8_t error;
@@ -82,6 +91,24 @@ bool finish_with(const TransferApi& api, void* transaction, void (*finish)(void*
     __try {
         finish(transaction);
         api.destroy(transaction);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool sort_guarded(const GameApi& game, void* ecs, void* action) noexcept {
+    __try {
+        game.sort_inventory(ecs, action);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool copy_action(const uint8_t* action, uint8_t* copy) noexcept {
+    __try {
+        std::memcpy(copy, action, kActionSize);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -191,14 +218,6 @@ Steps make_steps(const std::vector<RawChest>& chests, const Plan& plan) {
     return steps;
 }
 
-Plan first_simple_move(const std::vector<RawChest>& chests, const Plan& plan) {
-    for (const auto& move : plan.moves) {
-        const Plan one{{move}, {}};
-        if (move.stack.instance_id == 0 && make_steps(chests, one).problem.empty()) return one;
-    }
-    return {};
-}
-
 std::vector<RawChest> after_steps(std::vector<RawChest> chests, const Steps& steps) {
     const auto stack_at = [&](const Step& step) -> ItemStack& {
         for (auto& chest : chests) {
@@ -264,4 +283,81 @@ std::string find_difference(const std::vector<RawChest>& before, const std::vect
         }
     }
     return {};
+}
+
+std::string find_missing(const std::vector<RawChest>& before, const std::vector<RawChest>& after) {
+    using Contents = std::map<std::pair<uint32_t, uint32_t>, uint64_t>;
+    const auto contents = [](const std::vector<RawChest>& chests) {
+        std::map<uint32_t, Contents> result;
+        for (const auto& chest : chests) {
+            auto& sums = result[chest.id];
+            for (const auto& cell : chest.cells) {
+                if (cell.stack.item_id) sums[{cell.stack.item_id, cell.stack.instance_id}] += cell.stack.amount;
+            }
+        }
+        return result;
+    };
+    const auto a = contents(before), b = contents(after);
+    if (a.size() != b.size()) return "the number of chests has changed";
+    for (const auto& [id, sums] : a) {
+        const auto found = b.find(id);
+        if (found == b.end() || found->second != sums) return "chest #" + std::to_string(id) + " holds something else";
+    }
+    return {};
+}
+
+Distribution distribute(const GameApi& game, const TransferApi& api, void* ecs, const uint8_t* action,
+                        const std::vector<RawChest>& before, const Plan& plan) {
+    Distribution result;
+    result.left = plan.moves;
+    auto chests = before;
+    while (!result.left.empty()) {
+        // As many moves as fit into one transaction.
+        Plan part{result.left, {}};
+        auto steps = make_steps(chests, part);
+        const auto problem = steps.problem;
+        while (!steps.problem.empty() && !part.moves.empty()) {
+            part.moves.pop_back();
+            steps = make_steps(chests, part);
+        }
+        if (part.moves.empty()) {
+            result.problem = problem;
+            break;
+        }
+        const auto done = transfer(api, ecs, action, steps, Finish::kKeep);
+        const auto expected = done.problem.empty() ? after_steps(chests, steps) : chests;
+        auto now = read_base(game, ecs, action);
+        const auto difference = now.problem.empty() ? find_difference(expected, now.chests) : now.problem;
+        if (!done.problem.empty() || !difference.empty()) {
+            result.problem = done.problem + (done.problem.empty() || difference.empty() ? "" : "; ") + difference;
+            result.must_stop = done.must_stop || !difference.empty();
+            if (result.must_stop) return result;
+            break;
+        }
+        const auto count = static_cast<std::ptrdiff_t>(part.moves.size());
+        result.moved.insert(result.moved.end(), part.moves.begin(), part.moves.end());
+        result.left.erase(result.left.begin(), result.left.begin() + count);
+        chests = std::move(now.chests);
+    }
+    if (result.moved.empty()) return result;
+
+    std::set<uint32_t> changed;
+    for (const auto& move : result.moved) changed.insert({before[move.from].id, before[move.to].id});
+    const auto stop = [&](const std::string& why) {
+        result.problem += (result.problem.empty() ? "" : "; ") + why;
+        result.must_stop = true;
+        return result;
+    };
+    alignas(16) uint8_t copy[kActionSize];
+    if (!copy_action(action, copy)) return stop("the parameters of the game are unreadable");
+    for (const auto id : changed) {
+        alignas(16) uint8_t input[0x100]{};
+        const void* const address = input;
+        std::memcpy(input + kInputTargetInventory, &id, sizeof id);
+        std::memcpy(copy + kActionInput, &address, sizeof address);
+        if (!sort_guarded(game, ecs, copy)) return stop("an error inside the game while it sorted a chest");
+    }
+    const auto sorted = read_base(game, ecs, action);
+    const auto missing = sorted.problem.empty() ? find_missing(chests, sorted.chests) : sorted.problem;
+    return missing.empty() ? result : stop("after sorting " + missing);
 }

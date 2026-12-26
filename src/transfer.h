@@ -40,10 +40,6 @@ struct Steps {
 // same order.
 Steps make_steps(const std::vector<RawChest>& chests, const Plan& plan);
 
-// The first move of the plan that can be done alone and is simple: an ordinary
-// stack without a state of its own. No moves if there is none.
-Plan first_simple_move(const std::vector<RawChest>& chests, const Plan& plan);
-
 struct Transfer {
     std::string problem;       // empty if every step has worked, otherwise all are taken back
     bool must_stop = false;    // the game may be in a state nobody expects
@@ -59,3 +55,19 @@ std::vector<RawChest> after_steps(std::vector<RawChest> chests, const Steps& ste
 
 // Compares all slots. Returns an empty string or the first difference.
 std::string find_difference(const std::vector<RawChest>& before, const std::vector<RawChest>& after);
+
+// Compares what every chest holds, no matter in which slot.
+std::string find_missing(const std::vector<RawChest>& before, const std::vector<RawChest>& after);
+
+struct Distribution {
+    std::string problem;      // empty if everything went as planned
+    bool must_stop = false;   // the chests are not as expected, do not move anything more
+    std::vector<Move> moved;
+    std::vector<Move> left;   // not done
+};
+
+// Really carries out the plan, checks every slot and sorts the chests that have
+// changed. Usually this is one transaction: all or nothing. A plan that is too
+// long for one is done in parts. before is what read_base gave for the plan.
+Distribution distribute(const GameApi& game, const TransferApi& api, void* ecs, const uint8_t* action,
+                        const std::vector<RawChest>& before, const Plan& plan);

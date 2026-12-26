@@ -3,6 +3,7 @@
 // expect it. Lets the tests run the real lookups without starting the game.
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -56,7 +57,14 @@ public:
     void move_player_out() { put(state_ + 0x498, (kPlayer - 1) * 0xA0 + 0x9D, uint8_t{0}); }
 
     // An item with its own state, like a weapon, is an entity too.
-    void add_instance(uint32_t id) { add_entity(id); }
+    void add_instance(uint32_t id) {
+        auto* const entity = add_entity(id);
+        for (const size_t type : {0x158, 0x168, 0x178, 0x190}) component(entity, type, 0x80);
+    }
+
+    const uint8_t* instance_component(uint32_t id, size_t type) {
+        return get<uint8_t*>(entities_.at(id), 0x20) + type / 8 * 0x100 + 0x80;
+    }
 
     void add_item(uint32_t id, const uint8_t* info) { add(items_ + 0x38, id, info, id); }
 
@@ -108,7 +116,7 @@ public:
     }
 
 private:
-    static constexpr uint64_t kCapacity = 256;
+    static constexpr uint64_t kCapacity = 4096;
 
     template <class T>
     static void put(uint8_t* base, size_t offset, T value) {
@@ -158,6 +166,7 @@ private:
         put(entity, 0x20, block(0x4000));
         put(entity, 0x30, uint32_t{1});
         add(world_ + 0x148, id, entity, entity_hash(id));
+        entities_[id] = entity;
         return entity;
     }
 
@@ -185,6 +194,7 @@ private:
 
     std::vector<std::unique_ptr<uint8_t[]>> blocks_;
     std::vector<uint32_t> chests_;
+    std::map<uint32_t, uint8_t*> entities_;
     uint8_t* const ecs_ = block(0x10);
     uint8_t* const system_ = block(0x900);
     uint8_t* const rows_ = block(0x20);

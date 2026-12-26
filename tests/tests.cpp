@@ -27,6 +27,7 @@
 #include "hook.h"
 #include "plan.h"
 #include "ini.h"
+#include "report.h"
 #include "scan.h"
 #include "transfer.h"
 #include "sorter.h"
@@ -192,7 +193,7 @@ void test_chest_names(const Rules& rules, const std::string& ini, const std::str
     CHECK(ChestNames::build(table, small, "", [](uint32_t) { return ""; }).display_name(0) == "Ore");
     CHECK(ChestNames::build("", small, "de-DE", game).display_name(0) == "Ore");
 
-    CHECK(read_chest_options(ini).move_items == 0 && read_chest_options("[chests]\nmove_items = 2 ; x\n").move_items == 2);
+    CHECK(read_chest_options(ini).move_items == false && read_chest_options("[chests]\nmove_items = 1 ; x\n").move_items);
     CHECK(read_chest_options(ini).log_plan && !read_chest_options("").log_plan);
     CHECK(!read_chest_options("[chests]\nlog_plan = 0 ; 1 - yes\n").log_plan);
     CHECK(read_chest_options("[chests]\nlog_plan = 1   ; 1 - yes, 0 - no\n").log_plan);
@@ -271,7 +272,7 @@ void test_assign_groups(const Rules& rules, const std::string& ini, const std::s
         return item < 60 ? rules.parent(sub_of(item)) : item % static_cast<uint32_t>(rules.size());
     };
     uint32_t seed = 1, stuck = 0, moves = 0;
-    std::array<size_t, 4> later{};
+    std::array<size_t, 4> later{}, later_unnamed{};
     const auto next = [&](uint32_t limit) { return (seed = seed * 1103515245u + 12345u) / 65536u % limit; };
     for (int round = 0; round < 300; ++round) {
         std::vector<Chest> base;
@@ -324,7 +325,21 @@ void test_assign_groups(const Rules& rules, const std::string& ini, const std::s
         }
         moves += static_cast<uint32_t>(plan.moves.size());
         stuck += static_cast<uint32_t>(plan.no_space.size());
-        // Sort again and again, with the chests renamed.
+        // Sort again and again while the chests have no names.
+        auto unnamed = after;
+        for (auto& turn : later_unnamed) {
+            for (auto& c : unnamed) {
+                c.suggested_name.clear();
+                c.groups.clear();
+                c.assigned = c.spare = false;
+            }
+            assign_groups(unnamed, rules, names, {}, balance);
+            const auto next_plan = plan_distribution(unnamed);
+            CHECK(apply(unnamed, next_plan));
+            CHECK(total(unnamed) == total(base));
+            turn += next_plan.moves.size();
+        }
+        // The same with the chests renamed.
         for (size_t turn = 0; turn < later.size(); ++turn) {
             for (auto& c : after) {
                 if (!c.suggested_name.empty()) c.name = c.suggested_name;
@@ -341,6 +356,7 @@ void test_assign_groups(const Rules& rules, const std::string& ini, const std::s
     }
     std::printf("300 crowded bases: %u moves, %u without space, then %zu, %zu, %zu, %zu moves\n", moves, stuck, later[0], later[1],
                 later[2], later[3]);
+    std::printf("without names: %zu, %zu, %zu, %zu moves\n", later_unnamed[0], later_unnamed[1], later_unnamed[2], later_unnamed[3]);
 }
 
 void test_scan() {
@@ -407,7 +423,7 @@ void test_real_lookups(uint8_t* module, uint8_t* sort_routine, const Rules& rule
     }
     const auto plan = plan_distribution(chests);
     CHECK(plan.moves.size() == 2);
-    std::printf("%s\n", describe(chests, plan, rules).c_str());
+    for (const bool ukrainian : {true, false}) std::printf("%s\n", report(chests, plan, names, ukrainian, ukrainian).c_str());
 
     world.open(17);
     const auto ordinary = read_base(api, world.ecs(), world.action());
@@ -837,23 +853,71 @@ void test_real_transfer(uint8_t* module) {
     mixed_up[0].cells[3].stack.info = ore.info;
     CHECK(!make_steps(mixed_up, plan).problem.empty());
 
-    // One simple stack, kept. No maces: they have a state of their own.
-    const auto one = first_simple_move(before.chests, plan);
-    CHECK(one.moves.size() == 1 && one.moves[0].stack.instance_id == 0);
-    const auto one_step = make_steps(before.chests, one);
-    result = transfer(r.api, world.ecs(), world.action(), one_step, Finish::kKeep);
-    if (!result.problem.empty()) std::printf("keep: %s\n", result.problem.c_str());
-    CHECK(result.problem.empty() && !result.must_stop);
+    // Now for real: the whole plan, also the maces.
+    auto finished = distribute(r.game, r.api, world.ecs(), world.action(), before.chests, plan);
+    if (!finished.problem.empty()) std::printf("distribute: %s\n", finished.problem.c_str());
+    CHECK(finished.problem.empty() && !finished.must_stop && finished.moved.size() == 5 && finished.left.empty());
     const auto kept = now();
-    CHECK(find_difference(after_steps(before.chests, one_step), kept).empty());
-    CHECK(!find_difference(before.chests, kept).empty() && count_items(kept) == count_items(before.chests));
+    CHECK((count_items(kept, 11) == std::map<uint32_t, uint32_t>{{kOre, 500}}));
+    CHECK((count_items(kept, 12) == std::map<uint32_t, uint32_t>{{kWood, 370}}));
+    CHECK((count_items(kept, 13) == std::map<uint32_t, uint32_t>{{kMace, 2}}));
+    CHECK(find_missing(after_steps(before.chests, steps), kept).empty() && !find_missing(before.chests, kept).empty());
+    for (const auto& chest : kept) {
+        bool gap = false;  // sorted chests have none
+        for (const auto& cell : chest.cells) {
+            if (cell.stack.item_id == 0) gap = true;
+            else CHECK(!gap);
+        }
+    }
+    // Every mace knows the slot (168h) and the inventory (178h) it lies in now.
+    for (const auto& cell : kept[2].cells) {
+        if (cell.stack.item_id == 0) continue;
+        uint32_t slot[2], owner;
+        std::memcpy(slot, world.instance_component(cell.stack.instance_id, 0x168), sizeof slot);
+        std::memcpy(&owner, world.instance_component(cell.stack.instance_id, 0x178), sizeof owner);
+        CHECK(slot[0] == cell.inventory && slot[1] == cell.index && owner == cell.inventory);
+    }
+    CHECK(distribute(r.game, r.api, world.ecs(), world.action(), kept, {}).problem.empty());
 
-    // Without room for a whole stack there is no simple move.
-    auto full = before.chests;
-    for (auto& cell : full[0].cells) if (cell.stack.item_id == kOre) cell.stack.amount = 100;
-    auto only_ore = plan;
-    std::erase_if(only_ore.moves, [&](const Move& m) { return m.stack.item_id != kOre; });
-    CHECK(only_ore.moves.size() == 1 && first_simple_move(full, only_ore).moves.empty());
+    // An error while a chest is sorted: nothing is lost, but moving has to stop.
+    auto crashing_sort = r.game;
+    crashing_sort.sort_inventory = [](void*, void*) { *reinterpret_cast<volatile int*>(0x10) = 1; };
+    Plan back;
+    for (const auto& cell : kept[2].cells) {
+        if (cell.stack.item_id) back.moves.push_back({2, 0, {cell.stack.item_id, cell.stack.instance_id, 1, 1, 0, "x", kNoGroup, kNoGroup, cell.index}});
+    }
+    finished = distribute(crashing_sort, r.api, world.ecs(), world.action(), kept, back);
+    CHECK(finished.must_stop && finished.moved.size() == 2 && count_items(now()) == count_items(kept));
+
+    // A long plan takes several transactions, a plan without room stops.
+    FakeWorld large;
+    for (const auto& item : {ore, wood}) large.add_item(item.item_id, item.info);
+    large.add_chest(21, "", std::vector<std::vector<uint32_t>>(320, {kWood, 50, 0}), 16);
+    large.add_chest(22, "", std::vector<std::vector<uint32_t>>(320, {kWood, 50, 0}), 16);
+    large.add_chest(23, "", std::vector<std::vector<uint32_t>>(128, {kOre, 100, 0}), 16);
+    large.add_chest(24, "", std::vector<std::vector<uint32_t>>(128, {kOre, 100, 0}), 16);
+    large.add_chest(25, "", {}, 16);
+    large.add_chest(26, "", {}, 16);
+    large.add_chest(27, "", {}, 16);
+    large.open(21);
+    const auto many = read_base(r.game, large.ecs(), large.action()).chests;
+    Plan long_plan;
+    for (const auto& [from, to] : {std::pair<size_t, size_t>{0, 4}, {1, 5}, {2, 6}}) {
+        for (uint32_t slot = 0; slot < 128; ++slot) {
+            const auto& s = many[from].cells[slot].stack;
+            long_plan.moves.push_back({from, to, {s.item_id, 0, s.amount, max_stack(s.info), 0, "x", kNoGroup, kNoGroup, slot}});
+        }
+    }
+    CHECK(make_steps(many, long_plan).problem == "the plan is too long");
+    finished = distribute(r.game, r.api, large.ecs(), large.action(), many, long_plan);
+    if (!finished.problem.empty()) std::printf("long plan: %s\n", finished.problem.c_str());
+    CHECK(finished.problem.empty() && finished.moved.size() == 384);
+    const auto many_after = read_base(r.game, large.ecs(), large.action()).chests;
+    CHECK(count_items(many_after) == count_items(many) && count_items(many_after, 21).empty());
+    Plan no_room;
+    no_room.moves.push_back({5, 4, {kWood, 0, 50, 50, 0, "x", kNoGroup, kNoGroup, 0}});
+    finished = distribute(r.game, r.api, large.ecs(), large.action(), many_after, no_room);
+    CHECK(!finished.problem.empty() && !finished.must_stop && finished.moved.empty() && finished.left.size() == 1);
 
     // A plan for other chests is refused.
     auto wrong = plan;
@@ -862,6 +926,11 @@ void test_real_transfer(uint8_t* module) {
     wrong = plan;
     wrong.moves[0].stack.slot = 99;
     CHECK(!make_steps(before.chests, wrong).problem.empty());
+    // The tag of a real item and the id of its name in the files of the game.
+    constexpr uint8_t tag[] = {0xD5, 0xDB, 0x7C, 0x73, 0x5F, 0x72, 0x20, 0x46, 0x83, 0x8E, 0xBD, 0xF2, 0xBB, 0xDD, 0x27, 0x87};
+    std::memcpy(const_cast<uint8_t*>(ore.info) + 0x48, tag, sizeof tag);
+    CHECK(name_text_id(ore.info) == 0x83B0F1C7 && name_text_id(nullptr) == 0);
+    CHECK(without_markup("<keyitem>Tools</keyitem> I") == "Tools I");
     CHECK(find_difference(before.chests, {}) == "the number of chests has changed");
 }
 
@@ -941,11 +1010,13 @@ void test_real_game(const char* path, const Rules& rules, const std::string& csv
     CHECK(g_hook_calls == 1);
     CHECK(std::memcmp(by_game.data(), by_hook.data(), bytes) == 0);
     test_real_transfer(module);
+    CHECK(g_hook_calls > 1);  // the game sorted the chests with the routine of the mod
     test_real_lookups(module, target, rules, csv);
     test_real_texts(module, target, rules, csv, texts, language);
     // The jump placed inside the dead routine must not break its replacement.
+    g_hook_calls = 0;
     routine(by_hook.data(), by_hook.data() + by_hook.size(), false);
-    CHECK(g_hook_calls == 2);
+    CHECK(g_hook_calls == 1);
 }
 
 // CSV from tools/dump_items.py: item_id,category,name
