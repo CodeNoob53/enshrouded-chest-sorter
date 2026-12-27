@@ -117,7 +117,9 @@ items among unnamed and mod-labeled chests if `assign` is enabled. With `rename_
 all eligible chests go straight to automatic assignment and relabeling.
 
 After a confirmed rename, the plugin stores a `.name` record for the unique
-position, capacity and exact label, independent of layout stability. A readable
+position, capacity and exact label, independent of layout stability. A zero-length
+label records a confirmed automatic clear. The separate `revoked` marker
+never matches a label, even an empty one. A readable
 change or deletion invalidates that record. Missing or ambiguous matches
 default to player ownership for nonempty labels.
 ## Moving items

@@ -60,10 +60,12 @@ back to `0` still lets the sorter update its own labels.
 After the game confirms a rename, the sorter saves the position, capacity
 and exact label in a `.name` file in `plugins/chest-sorter-layouts/`.
 These records survive restarts and changes to the INI, including `stability`.
+When the sorter clears a label because the contents have no common name,
+it keeps managing that chest. Giving it a personal label still protects it.
 
 Give a chest a different name and press Sort. At `0` the sorter protects
 your new label and the contents. The game rejects blank names. With `assign = 1`,
-name the chest exactly `ECS AUTO` and press Sort to return it to automatic
+name the chest `ECS AUTO` (case-insensitive) and press Sort to return it to automatic
 distribution. The sorter can now take items out and replace the command
 using the same rules as for an unnamed chest. Other player labels stay protected.
 
