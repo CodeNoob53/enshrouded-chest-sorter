@@ -8,6 +8,8 @@
 //                             changes several. Can be repeated.
 //     --show "First days"     prints this base before and after
 //     --deposit 3 12345       add one item with ID 12345 to chest 3 of a snapshot after settling
+//     --export-layout <path>  export a migration seed from an already sorted snapshot
+//     --layout-dir <path>     persist the first snapshot sort across runs (positions by row)
 //     --save                  keeps the results as the new baseline
 #include <windows.h>
 
@@ -31,6 +33,7 @@
 #include "hook.h"
 #include "ini.h"
 #include "plan.h"
+#include "layout_store.h"
 #include "report.h"
 #include "scan.h"
 #include "sorter.h"
@@ -303,6 +306,8 @@ struct Bench {
     ChestNames::GameText text;
     bool ukrainian;
     int broken = 0;
+    LayoutStore* store = nullptr;
+    bool export_layout = false;
     uint32_t deposit_chest = 0, deposit_item = 0;
 
     using Sums = std::map<std::pair<uint32_t, uint32_t>, uint64_t>;
@@ -351,7 +356,10 @@ struct Bench {
                 if (alone) world.add_instance(++instance);
                 stacks.push_back({item->id, amount, alone ? instance : 0});
             }
-            world.add_chest(++id, chest.name, stacks, (chest.slots + 7) / 8, chest.accepts);
+            ++id;
+            // Older snapshots have no coordinates. Simulate one position per row.
+            const auto x = store ? 50.0f + static_cast<float>(id - 1000) / 256.0f : 50.0f;
+            world.add_chest(id, chest.name, stacks, (chest.slots + 7) / 8, chest.accepts, -1, true, x);
         }
         world.open(1001);
 
@@ -409,6 +417,27 @@ struct Bench {
             }
             if (const auto wrong = tidy_chests(game, world.ecs(), world.action(), before.chests, setup.rules); !wrong.empty()) problem(wrong);
             auto chests = make_chests(before.chests, setup.rules, names, text);
+            if (press == 0 && store && export_layout) {
+                // Explicit migration of the player's existing arrangement. A
+                // fresh automatic plan might already move the groups we want.
+                std::map<uint32_t, std::set<uint32_t>> locations;
+                for (const auto& c : chests)
+                    if (c.accepts_deposits)
+                        for (const auto& s : c.stacks) locations[s.group].insert(c.id);
+                for (auto& c : chests) {
+                    c.groups.clear();
+                    if (!c.accepts_deposits) continue;
+                    for (const auto& s : c.stacks) {
+                        if (s.group == kNoGroup) fail("cannot import an unclassified item");
+                        const auto g = locations[s.group].size() > 1 && s.subgroup != kNoGroup ? s.subgroup : s.group;
+                        if (std::find(c.groups.begin(), c.groups.end(), g) == c.groups.end()) c.groups.push_back(g);
+                    }
+                }
+                previous.remember(chests);
+            } else if (press == 0 && store) {
+                previous = store->restore(before.chests, setup.rules);
+                std::printf("Restored %zu chest roles from disk\n", previous.roles.size());
+            }
             const auto plan = plan_base(chests, setup.rules, names, setup.options, setup.balance, previous);
             const auto done = distribute(game, api, world.ecs(), world.action(), before.chests, plan);
             const auto after = read_base(game, world.ecs(), world.action());
@@ -421,7 +450,13 @@ struct Bench {
                     if (cell.stack.item_id) stacks.push_back(cell.stack);
                 if (!is_sorted_by_rules(stacks, setup.rules)) problem("a chest is not in order");
             }
-            if (done.problem.empty() && !done.must_stop) previous.remember(chests);
+            if (done.problem.empty() && !done.must_stop) {
+                previous.remember(chests);
+                if (press == 0 && store && export_layout) {
+                    if (!plan.moves.empty() || !plan.no_space.empty() || !store->export_seed(before.chests, previous))
+                        fail("export requires an already sorted snapshot with distinct chest contents");
+                } else if (press == 0 && store && !store->save(before.chests, previous)) problem("cannot save layout");
+            }
             if (press >= 3) {
                 if (show) std::printf("After deposit #%d: %s\n", press - 2,
                                       report(chests, {done.moved, plan.no_space}, names, ukrainian, true).c_str());
@@ -567,11 +602,17 @@ int main(int argc, char** argv) {
     uint32_t language = kUkrainian;
     std::vector<std::string> tries, shows;
     uint32_t deposit_chest = 0, deposit_item = 0;
+    fs::path layout_dir;
+    bool export_layout = false;
     bool save = false;
     for (int i = 5; i < argc; ++i) {
         const std::string option = argv[i];
         if (option == "--save") {
             save = true;
+        } else if (i + 1 < argc && (option == "--layout-dir" || option == "--export-layout")) {
+            if (!layout_dir.empty()) fail("choose one layout option");
+            layout_dir = argv[++i];
+            export_layout = option == "--export-layout";
         } else if (i + 2 < argc && option == "--deposit") {
             deposit_chest = static_cast<uint32_t>(std::stoul(argv[++i]));
             deposit_item = static_cast<uint32_t>(std::stoul(argv[++i]));
@@ -619,6 +660,14 @@ int main(int argc, char** argv) {
     const auto items_data = read_file(data / "items.bin");
     const auto bases_ini = read_file(bases_path);
     const bool replay = bases_path.extension() == ".snapshot" || bases_ini.starts_with("chest-sorter-");
+    LayoutStore store;
+    if (!layout_dir.empty()) {
+        if (!replay || !tries.empty() || !setups.front().options.assign || !setups.front().options.rename_my_names ||
+            setups.front().balance.stability <= 0) fail("--layout-dir needs a snapshot and automatic layout reuse without --try");
+        store.configure(layout_dir / "bench-layouts", ini);
+        bench.store = &store;
+        bench.export_layout = export_layout;
+    }
     if (deposit_item && !replay) fail("--deposit needs a snapshot");
     bench.deposit_chest = deposit_chest;
     bench.deposit_item = deposit_item;

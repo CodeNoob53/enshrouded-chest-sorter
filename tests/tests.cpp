@@ -26,6 +26,7 @@
 #include "game_text.h"
 #include "hook.h"
 #include "plan.h"
+#include "layout_store.h"
 #include "ini.h"
 #include "rename.h"
 #include "report.h"
@@ -969,6 +970,88 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
     CHECK(room.no_space.empty() && room.moves.size() == 2);
 }
 
+void test_layout_store(const Rules& rules) {
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / ("sorter-layout-" + std::to_string(GetCurrentProcessId()) +
+                                                  "-" + std::to_string(GetTickCount64()));
+    if (!fs::create_directory(dir)) {
+        CHECK(false);
+        return;
+    }
+    std::vector<RawChest> raw(3);
+    for (uint32_t i = 0; i < raw.size(); ++i) {
+        raw[i].id = i + 1;
+        raw[i].position = ChestPosition{-9000000000LL, 42, i};
+        raw[i].accepts_deposits = i < 2;
+        raw[i].cells.resize(24);
+    }
+    Layout roles;
+    roles.roles[1] = {24, 0, {0, 1}};
+    roles.roles[2] = {24, 123, {2}};
+    {
+        LayoutStore first;
+        first.configure(dir, "settings");
+        CHECK(first.restore(raw, rules).roles.empty());
+        CHECK(first.save(raw, roles));
+        roles.roles[2].item = 456;
+        CHECK(first.save(raw, roles));
+    }
+    LayoutStore next;
+    next.configure(dir, "settings");
+    std::swap(raw[0], raw[1]);
+    raw[0].id = 1;
+    raw[1].id = 2;
+    raw[1].name = "New name";
+    const auto restored = next.restore(raw, rules);
+    CHECK(restored.roles.size() == 2);
+    if (restored.roles.size() == 2) {
+        CHECK(restored.roles.at(1).item == 456);
+        CHECK(restored.roles.at(2).groups == roles.roles.at(1).groups);
+    }
+    // An import only matches unique item sets, regardless of order or quantities.
+    LayoutStore seed;
+    seed.configure(dir / "legacy", "settings");
+    CHECK(!seed.export_seed(raw, roles));
+    raw[0].cells[0].stack.item_id = 100;
+    raw[1].cells[3].stack.item_id = 200;
+    CHECK(seed.export_seed(raw, roles));
+    raw[1].cells[3].stack.amount = 12;
+    std::swap(raw[1].cells[3], raw[1].cells[5]);
+    CHECK(seed.restore(raw, rules).roles.size() == 2);
+    raw[1].cells[5].stack.item_id = 201;
+    CHECK(seed.restore(raw, rules).roles.empty());
+    fs::remove(dir / "legacy" / "import.layout");
+    fs::remove(dir / "legacy");
+    auto other = raw;
+    other[0].position = other[1].position;
+    CHECK(!next.save(other, roles) && next.restore(other, rules).roles.empty());
+    other[0].position.reset();
+    CHECK(!next.save(other, roles));
+    other[0].position = ChestPosition{0, 0, 0};
+    CHECK(next.restore(other, rules).roles.empty());
+    CHECK(next.save(other, roles));
+    CHECK(next.restore(other, rules).roles.at(2).item == 456);
+    CHECK(next.restore(raw, rules).roles.at(1).item == 456);
+    other[0].cells.resize(32);
+    CHECK(next.restore(other, rules).roles.empty());
+    other = raw;
+    other[1].cells.resize(8);
+    CHECK(next.restore(other, rules).roles.empty());
+    next.configure(dir, "changed settings");
+    CHECK(next.restore(raw, rules).roles.empty());
+    next.configure(dir, "settings");
+    roles.roles[1].groups = {kNoGroup};
+    CHECK(next.save(raw, roles));
+    CHECK(next.restore(raw, rules).roles.empty());
+    for (const auto& entry : fs::directory_iterator(dir)) {
+        CHECK(entry.path().extension() == ".layout");
+        std::ofstream(entry.path(), std::ios::trunc) << "chest-layout-v1\ntruncated";
+        CHECK(next.restore(raw, rules).roles.empty());
+        fs::remove(entry.path());
+    }
+    fs::remove(dir);
+}
+
 void test_balance(const Rules& rules, const std::string& ini, const std::string& csv) {
     const auto names = ChestNames::build(csv, rules, "en-US", [](uint32_t) { return ""; });
     const auto group = [&](const char* name) { return names.groups_in(name).at(0); };
@@ -1463,6 +1546,7 @@ int main(int argc, char** argv) {
     test_assign_groups(rules, ini, csv);
     test_subgroups(rules, csv);
     test_categories(rules, ini, csv);
+    test_layout_store(rules);
     test_balance(rules, ini, csv);
     test_names_to_give();
     test_scan();
