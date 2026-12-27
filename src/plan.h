@@ -37,7 +37,8 @@ struct Chest {
     bool auto_named = false;  // last successful mod write still matches this chest
 
     bool protected_name(const ChestOptions& options) const {
-        return !options.rename_chests && !auto_named && !name.empty();
+        // The game rejects blank input. Only the exact command releases a protected chest.
+        return !options.rename_chests && !auto_named && !name.empty() && name != "ECS AUTO";
     }
 
     bool takes_part() const { return accepts_deposits && !groups.empty(); }
