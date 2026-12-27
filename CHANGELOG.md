@@ -5,6 +5,11 @@ project follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- Separate chest renaming from item transfers by one server tick. Skip
+  unreadable names and names edited after the sort was planned.
+
 ## [0.6.0] - 2026-12-27
 
 ### Added
