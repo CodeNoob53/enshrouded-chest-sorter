@@ -1024,8 +1024,26 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         with_names[i].name = given[i];
         with_names[i].groups = names.groups_in(given[i]);
     }
+    // Return one player chest to automatic sorting without entering a blank label.
+    auto released = plain;
+    released[0].name = "ECS AUTO";
+    const auto returned = plan_base(released, rules, names);
+    const auto updates = names_to_give(released, {});
+    CHECK(std::any_of(updates.begin(), updates.end(), [](const auto& r) {
+        return r.number == 0 && r.to != "ECS AUTO";
+    }));
+    for (const auto* label : {"AUTO", "ECS AUTO 2", "ecs auto", "My ECS AUTO"}) {
+        auto player = plain[0];
+        player.name = label;
+        CHECK(player.protected_name({}));
+    }
     auto without_labels = plain;
     const auto keep_blank = plan_base(without_labels, rules, names);
+    CHECK(returned.moves.size() == keep_blank.moves.size());
+    for (size_t i = 0; i < released.size(); ++i) {
+        CHECK(released[i].groups == without_labels[i].groups);
+        CHECK(released[i].suggested_name == without_labels[i].suggested_name);
+    }
     const auto a = plan_base(plain, rules, names, automated);
     const auto b = plan_base(with_names, rules, names, automated);
     CHECK(keep_blank.moves.size() == a.moves.size() && !names_to_give(without_labels, {}).empty());
