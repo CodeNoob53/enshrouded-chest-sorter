@@ -24,6 +24,8 @@ WORDS = {
     "high": ["висока", "high", "major"],
 }
 LABEL = "version:"
+STAGES = ("none", "dev", "alpha", "beta", "rc", "release")
+
 CHANGELOG = Path("CHANGELOG.md")
 # Changes here reach the players, so they need a release.
 SHIPPED = ("src/", "config/")
@@ -67,6 +69,31 @@ def decide_level(pr):
     return proposed
 
 
+def decide_stage(pr, level):
+    labels = [name.removeprefix("release:") for name in pr["labels"] if name.startswith("release:")]
+    if len(labels) > 1:
+        raise Problem("Потрібна лише одна мітка release:*.")
+    if labels:
+        stage = labels[0]
+    else:
+        if not pr["by_owner"]:
+            raise Problem("Власник має підтвердити тип міткою release:*.")
+        body = re.sub(r"<!--.*?-->", "", pr["body"] or "", flags=re.S)
+        values = re.findall(r"^[ \t>*_#-]*(?:тип релізу|release type)[ \t*_]*:([^\r\n]*)", body, re.I | re.M)
+        if len(values) != 1:
+            raise Problem("Вкажіть один рядок «Тип релізу:» або мітку release:*.")
+        stage = values[0].strip(" \t*_`.").lower()
+        if stage == "prerelease":
+            stage = "beta"
+    if stage not in STAGES:
+        raise Problem("Тип релізу: none, dev, alpha, beta, rc або release.")
+    if (level == "none") != (stage == "none"):
+        raise Problem("Тип none і вага none мають використовуватися разом.")
+    if stage != "none" and not any(name.startswith(SHIPPED) for name in pr["files"]):
+        raise Problem("Для документації та службових змін використайте вагу й тип none.")
+    return stage
+
+
 def level_from_commits(messages):
     """What the commit messages say at least."""
     level = "none"
@@ -108,6 +135,7 @@ def check(pr, changelog):
         warnings.append(text)
     if level != "none" and (str(CHANGELOG) not in pr["files"] or not unreleased(changelog)):
         raise Problem("Потрібен запис у CHANGELOG.md, у розділі [Unreleased]. / Add an entry under [Unreleased] in CHANGELOG.md.")
+    decide_stage(pr, level)
     return level, warnings
 
 
@@ -173,19 +201,55 @@ def load_pr(repo, number):
     }
 
 
-def merged_level(repo, previous):
-    """The highest weight among the pull requests merged after the last tag."""
-    level, seen = "none", set()
+def merged_plan(repo, previous):
+    """Newest PR selects the stage, including none. Pending dev work contributes weight."""
+    level, stage, seen = "none", None, set()
     for commit in run("git", "rev-list", "--first-parent", f"v{previous}..HEAD").split():
-        numbers = [pr["number"] for pr in api(f"repos/{repo}/commits/{commit}/pulls") if pr["merged_at"]]
-        if not numbers:
-            print(f"::warning::{commit[:7]} is not from a pull request, it does not count")
-        for number in set(numbers) - seen:
+        pulls = api(f"repos/{repo}/commits/{commit}/pulls")
+        for pr in pulls:
+            number = pr["number"]
+            if not pr["merged_at"] or pr["base"]["ref"] != "main" or number in seen:
+                continue
             seen.add(number)
-            found = decide_level(load_pr(repo, number))
-            print(f"#{number}: {found}")
+            details = load_pr(repo, number)
+            found = decide_level(details)
+            kind = decide_stage(details, found)
+            print(f"#{number}: {found} / {kind}")
+            if stage is None:
+                stage = kind
             level = max(level, found, key=LEVELS.index)
-    return level
+    return level, stage or "none"
+
+
+def split_tag(tag):
+    match = re.fullmatch(r"([0-9]+\.[0-9]+\.[0-9]+)(?:-(alpha|beta|rc)\.([1-9][0-9]*))?", tag)
+    if not match:
+        raise Problem(f"Невідомий формат тега v{tag}.")
+    return match[1], match[2], int(match[3] or 0)
+
+
+def plan(previous, level, stage, wanted=""):
+    base, current, number = split_tag(previous)
+    if stage not in STAGES:
+        raise Problem("Невідомий тип релізу.")
+    if stage == "none":
+        return ""
+    if wanted:
+        target = "{}.{}.{}".format(*parse_version(wanted))
+        if parse_version(target) < parse_version(base) or (target == base and not current):
+            raise Problem(f"{target} не новіша за {previous}.")
+    elif current:
+        target = base
+    elif level != "none" or stage == "dev":
+        target = next_version(base, "low" if level == "none" else level)
+    else:
+        return ""
+    if stage in ("dev", "release"):
+        return target
+    if current and target == base and STAGES.index(stage) < STAGES.index(current):
+        raise Problem(f"Повернення з {current} до {stage} для {base} неможливе.")
+    count = number + 1 if current == stage and target == base else 1
+    return f"{target}-{stage}.{count}"
 
 
 def write_output(**values):
@@ -202,31 +266,64 @@ def has_release(repo, tag):
     return done.returncode == 0
 
 
-def prepare(repo, wanted):
-    previous = run("git", "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*")[1:]
+def last_final_tag():
+    return run("git", "describe", "--first-parent", "--tags", "--abbrev=0",
+               "--match", "v[0-9]*", "--exclude", "*-*")
+
+
+def latest_tag():
+    return run("git", "describe", "--first-parent", "--tags", "--abbrev=0", "--match", "v[0-9]*")[1:]
+
+
+def prepare(repo, wanted, override="auto"):
+    if override == "none":
+        write_output(version="")
+        return
+    previous = latest_tag()
+    base, current, _ = split_tag(previous)
+    text = CHANGELOG.read_text(encoding="utf-8")
     if not has_release(repo, f"v{previous}"):
-        # The last run stopped between the tag and the release: finish it.
+        if override != "auto" or wanted:
+            raise Problem("Спершу завершіть публікацію попереднього тега через auto.")
+        # Recover exactly the tagged sources and notes, even if main advanced.
         run("git", "checkout", "--quiet", f"v{previous}")
+        text = CHANGELOG.read_text(encoding="utf-8")
         version, push = previous, "false"
     else:
-        if wanted:
-            version = "{}.{}.{}".format(*parse_version(wanted))
-            if parse_version(version) <= parse_version(previous):
-                raise Problem(f"{version} не новіша за {previous}.")
+        level, stage = merged_plan(repo, previous)
+        if override != "auto":
+            stage = override
+        elif wanted:
+            stage = "release"
+        if current == stage and level == "none" and (not wanted or wanted.removeprefix("v") == base):
+            write_output(version="")
+            return
+        version = plan(previous, level, stage, wanted)
+        if not version:
+            write_output(version="")
+            return
+        if stage == "dev":
+            last = last_final_tag()
+            count = run("git", "rev-list", "--first-parent", "--count", f"{last}..HEAD")
+            sha = run("git", "rev-parse", "--short", "HEAD")
+            write_output(version="", dev=f"{version}-dev.{count}+{sha}")
+            return
+        if not unreleased(text):
+            raise Problem("Розділ [Unreleased] порожній, нічого випускати.")
+        if stage == "release":
+            date = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+            text = stamp(text, version, last_final_tag()[1:], date)
+            CHANGELOG.write_text(text, encoding="utf-8", newline="\n")
+            run("git", "commit", "--quiet", "-m", f"chore: release {version}", str(CHANGELOG))
         else:
-            level = merged_level(repo, previous)
-            if level == "none":
-                write_output(version="")
-                return
-            version = next_version(previous, level)
-        date = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
-        text = stamp(CHANGELOG.read_text(encoding="utf-8"), version, previous, date)
-        CHANGELOG.write_text(text, encoding="utf-8", newline="\n")
-        run("git", "commit", "--quiet", "-m", f"chore: release {version}", str(CHANGELOG))
+            # A unique commit lets a manual promotion tag the same source tree.
+            run("git", "commit", "--quiet", "--allow-empty", "-m", f"chore: preview {version}")
         run("git", "tag", "-a", f"v{version}", "-m", f"v{version}")
         push = "true"
-    Path("notes.md").write_text(notes(CHANGELOG.read_text(encoding="utf-8"), version), encoding="utf-8", newline="\n")
-    write_output(version=version, push=push, prerelease="true" if version.startswith("0.") else "false")
+    preview = split_tag(version)[1] is not None
+    description = unreleased(text) + "\n" if preview else notes(text, version)
+    Path("notes.md").write_text(description, encoding="utf-8", newline="\n")
+    write_output(version=version, push=push, prerelease=str(preview).lower())
 
 
 def main():
@@ -238,9 +335,11 @@ def main():
             level, warnings = check(pr, CHANGELOG.read_text(encoding="utf-8"))
             for text in warnings:
                 print(f"::warning::{text}")
-            print(f"Вага зміни: {level}")
+            stage = decide_stage(pr, level)
+            plan(latest_tag(), level, stage)
+            print(f"Вага зміни: {level}, тип релізу: {stage}")
         elif sys.argv[1:] == ["prepare"]:
-            prepare(repo, os.environ.get("WANTED_VERSION", "").strip())
+            prepare(repo, os.environ.get("WANTED_VERSION", "").strip(), os.environ.get("RELEASE_TYPE") or "auto")
         else:
             sys.exit(__doc__)
     except Problem as problem:
