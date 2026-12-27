@@ -126,16 +126,30 @@ public:
         return trusted ? state : nullptr;
     }
 
-    std::string name(void* entity, void* strings, std::string& problem) const {
+    std::string name(void* entity, void* strings, RawChest& chest) const {
+        auto& problem = chest.name_problem;
         struct {
             uint8_t error;
             uint8_t padding[7];
             const char* text;
             uint64_t length;
         } found{};
+        Component field{};
+        Component* lookup = nullptr;
+        const auto* handle = parameter(param::kPlayerString);
+        if (!entity || !handle || !call(lookup, api_.component, &field, entity, handle) || !lookup) {
+            problem = "name component lookup failed";
+            return {};
+        }
+        if (!field.data) return {};
         uint64_t id = 0;
+        if (field.size < sizeof id || !read(field.data, 0, id)) {
+            problem = "unreadable name component";
+            return {};
+        }
+        chest.name_id = id;
+        if (!id) return {};
         void* result = nullptr;
-        if (!component(entity, param::kPlayerString, id) || id == 0) return {};
         problem = "the text of name " + std::to_string(id) + " was not found";
         if (!call(result, api_.player_string, &found, strings, id)) return {};
         if (found.error || !found.text || found.length > kMaxNameLength) return {};
@@ -323,7 +337,7 @@ BaseSnapshot read_base(const GameApi& api, void* ecs, const uint8_t* action) {
         chest.id = id;
         ChestPosition position{};
         if (reader.component(entity, param::kTransform, position)) chest.position = position;
-        chest.name = reader.name(entity, strings, chest.name_problem);
+        chest.name = reader.name(entity, strings, chest);
         chest.accepts_deposits = reader.accepts_deposits(entity);
         reader.read_stacks(setup, chest);
         snapshot.chests.push_back(std::move(chest));

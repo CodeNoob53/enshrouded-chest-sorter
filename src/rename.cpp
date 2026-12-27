@@ -16,7 +16,7 @@ constexpr size_t kWorld = 0x1D0;
 constexpr size_t kState = 0x1D8;  // the play state, a separate object
 }  // namespace server
 
-// The next tick comes at once. Anything old belongs to a world that was left.
+// Never apply an old batch after a long stall or a world change.
 constexpr auto kTooOld = std::chrono::seconds(5);
 
 // The table has room for 1024 different texts. If it is full, the game lets go of
@@ -25,7 +25,7 @@ constexpr size_t kTextCount = 0x200;
 constexpr uint32_t kMaxTexts = 1000;
 constexpr size_t kMaxNameSize = 256;  // bytes in the message of the game
 
-enum class Result { kDone, kGone, kTableIsFull, kRefused, kNotKept, kCrashed };
+enum class Result { kDone, kGone, kSuperseded, kTableIsFull, kRefused, kNotKept, kCrashed };
 
 struct TextId {
     uint8_t error;
@@ -42,7 +42,8 @@ struct FoundText {
 
 // The same steps as in the message handler of the game, then a look at the result.
 // __try cannot live next to C++ objects, so this takes plain memory.
-Result set_name(const RenameApi& api, const uint8_t* state, uint32_t chest, const char* name, size_t size) noexcept {
+Result set_name(const RenameApi& api, const uint8_t* state, uint32_t chest, const char* name, size_t size,
+                const uint64_t* expected_id) noexcept {
     __try {
         void *strings, *world;
         std::memcpy(&strings, state + server::kPlayerStrings, sizeof strings);
@@ -53,12 +54,20 @@ Result set_name(const RenameApi& api, const uint8_t* state, uint32_t chest, cons
 
         Component current{};
         api.component(&current, world, api.name_type, chest);
+        if (current.data && current.size < sizeof(uint64_t)) return Result::kNotKept;
+        const auto old_id = current.data ? *static_cast<const uint64_t*>(current.data) : 0;
+        if (expected_id && *expected_id != old_id) return Result::kSuperseded;
         const RenameApi::Text text{name, size};
         TextId given{};
-        api.set_text(&given, strings, current.data ? *static_cast<uint64_t*>(current.data) : 0, &text);
+        api.set_text(&given, strings, old_id, &text);
         if (given.error) return Result::kRefused;
         if (current.data) {
             *static_cast<uint64_t*>(current.data) = given.id;
+            // The string table alone cannot tell us what the entity points to.
+            Component check{};
+            api.component(&check, world, api.name_type, chest);
+            if (!check.data || check.size < sizeof(uint64_t) || *static_cast<const uint64_t*>(check.data) != given.id)
+                return Result::kNotKept;
         } else {
             const RenameApi::Text value{&given.id, sizeof given.id};
             if (!api.add_component(world, chest, api.name_type, &value)) return Result::kGone;
@@ -179,8 +188,12 @@ std::vector<Rename> names_to_give(const std::vector<Chest>& chests, const ChestO
 Renaming rename_chests(const RenameApi& api, void* server, std::span<const Rename> renames) {
     Renaming renaming;
     for (const auto& rename : renames) {
-        const auto result =
-            set_name(api, static_cast<const uint8_t*>(server), rename.chest, rename.to.data(), rename.to.size());
+        const auto result = set_name(api, static_cast<const uint8_t*>(server), rename.chest, rename.to.data(),
+                                     rename.to.size(), rename.expected_id ? &*rename.expected_id : nullptr);
+        if (result == Result::kSuperseded) {
+            ++renaming.superseded;
+            continue;
+        }
         // If somebody has just taken a chest away, the others still get their names.
         if (result == Result::kDone || result == Result::kGone) {
             (result == Result::kDone ? renaming.done : renaming.gone).push_back(rename);
@@ -193,18 +206,24 @@ Renaming rename_chests(const RenameApi& api, void* server, std::span<const Renam
     return renaming;
 }
 
-void WaitingNames::put(const void* state, std::vector<Rename> renames, Clock::time_point now) {
+void WaitingNames::put(const void* state, std::vector<Rename> renames, Clock::time_point now, bool after_transfer) {
     const std::lock_guard lock(mutex_);
     renames_ = std::move(renames);
     state_ = state;
     time_ = now;
+    // Affected saves still referenced the old text after transfers. Separate
+    // the writes by one server tick without blocking the message handler.
+    skip_tick_ = after_transfer;
 }
 
 WaitingNames::Taken WaitingNames::take(const void* server, Clock::time_point now) {
     const std::lock_guard lock(mutex_);
     if (renames_.empty()) return {};
-    auto renames = std::exchange(renames_, {});
-    if (!owns(server, state_)) return {"the names belong to another world", {}};
-    if (now - time_ > kTooOld) return {"the server was busy for too long", {}};
-    return {{}, std::move(renames)};
+    const bool same_world = owns(server, state_);
+    if (!same_world || now - time_ > kTooOld) {
+        renames_.clear();
+        return {same_world ? "the server was busy for too long" : "the names belong to another world", {}};
+    }
+    if (std::exchange(skip_tick_, false)) return {};
+    return {{}, std::exchange(renames_, {})};
 }
