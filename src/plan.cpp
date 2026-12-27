@@ -708,6 +708,34 @@ static Plan plan_automatic(std::vector<Chest>& chests, const Rules& rules, const
 
     auto after = kept;
     auto plan = carry_out(after);
+    // A protected chest has no saved groups. On release, try moving its
+    // single group back from a shared chest instead of draining the fuller one.
+    // Keep the original layout if that would cost more moves or strand items.
+    for (size_t i = 0; i < kept.size(); ++i) {
+        const auto& box = kept[i];
+        if (!box.spare || !box.auto_command() || box.stacks.empty()) continue;
+        const auto group = box.stacks.front().group;
+        if (group == kNoGroup || !std::all_of(box.stacks.begin(), box.stacks.end(),
+                [&](const auto& s) { return s.group == group; })) continue;
+
+        auto trial = kept;
+        bool shared = false;
+        for (auto& source : trial) {
+            if (source.groups.size() > 1 && !source.only_item && std::erase(source.groups, group))
+                shared = true;
+        }
+        if (!shared) continue;
+        trial[i].groups = {group};
+        trial[i].spare = false;
+        trial[i].assigned = true;
+        auto result = trial;
+        auto moves = carry_out(result);
+        if (!moves.no_space.empty() || moves.moves.size() >= plan.moves.size()) continue;
+        kept = std::move(trial);
+        after = std::move(result);
+        plan = std::move(moves);
+    }
+
     // Release just enough space in a shared chest. If a group already
     // fills a chest alone, give only its overflow another destination.
     std::map<size_t, size_t> shortages;
