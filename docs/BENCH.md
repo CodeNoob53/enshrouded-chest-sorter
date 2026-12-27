@@ -21,6 +21,25 @@ belongs to the game and must not be committed.
 | `--language 1` | English instead of Ukrainian |
 | `--save` | makes the results the new baseline, `tests/bench/baseline.tsv` |
 
+## Replay a base
+
+With `log_plan = 1` and `snapshot = 1`, sorting a magic chest replaces
+`plugins/chest-sorter.snapshot`. Copy it before pressing Sort again. It
+includes player-chosen names, so keep it local. The log shows the in-session
+entity ID and occupied/total slots. The row number can change between sorts.
+
+```
+build\Release\sorter_bench.exe "<game folder>\enshrouded.exe" build/game-data "<game folder>\plugins" "<game folder>\plugins\chest-sorter.snapshot" --show Snapshot
+```
+
+Use data from the same game build. The snapshot records the base after the game
+sorts the opened chest and before the mod tidies the rest. It preserves slot
+positions, quantities, deposit flags and whether a stack has its own instance.
+The bench creates new entity IDs and does not reproduce equipment stats.
+It simulates transfers even with `move_items = 0`. A snapshot is not a save backup.
+
+## Scenarios
+
 The bases are described in `tests/bench/bases.ini`. A base made by chance is
 tried in 10 variants, the table shows the average. A number in brackets is the
 baseline, `+` is better and `-` is worse.

@@ -38,6 +38,7 @@ struct ChestOptions {
     bool assign = true;          // choose what each chest is for
     bool rename_chests = true;   // give names at all
     bool rename_my_names = true; // also replace names given by the player
+    bool snapshot = false;       // save the latest base for sorter_bench when logging
 };
 ChestOptions read_chest_options(std::string_view ini);
 

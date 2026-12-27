@@ -1,7 +1,9 @@
 #include "report.h"
 
 #include <algorithm>
+#include <iomanip>
 #include <map>
+#include <sstream>
 #include <utility>
 
 namespace {
@@ -85,13 +87,30 @@ std::string by_source(const std::vector<Chest>& chests, const std::vector<const 
 
 }  // namespace
 
+std::string bench_snapshot(const std::vector<RawChest>& chests) {
+    std::ostringstream out;
+    out << "chest-sorter-v1 " << chests.size() << '\n';
+    for (const auto& chest : chests) {
+        out << chest.id << ' ' << chest.cells.size() << ' ' << chest.accepts_deposits << ' '
+            << std::quoted(chest.name) << '\n';
+        for (size_t i = 0; i < chest.cells.size(); ++i) {
+            const auto& s = chest.cells[i].stack;
+            if (s.item_id) out << i << ' ' << s.item_id << ' ' << s.amount << ' ' << (s.instance_id != 0) << '\n';
+        }
+        out << "end\n";
+    }
+    return out.str();
+}
+
 std::string report(const std::vector<Chest>& chests, const Plan& plan, const ChestNames& names, bool ukrainian,
                    bool really_moved) {
     const auto& words = ukrainian ? kUkrainian : kEnglish;
     std::string text = std::string(words.chests) + ": " + std::to_string(chests.size()) + "\n";
     for (size_t i = 0; i < chests.size(); ++i) {
         const auto& chest = chests[i];
-        text += "    " + std::string(words.chest) + std::to_string(i + 1) + ", " +
+        text += "    " + std::string(words.chest) + std::to_string(i + 1) +
+                " [ID " + std::to_string(chest.id) + ", " + std::to_string(chest.stacks.size()) + "/" +
+                std::to_string(chest.slots) + "], " +
                 (chest.name.empty() ? words.no_name : "\"" + chest.name + "\"") + " (" + contents(chest, words) + ") → " +
                 (!chest.accepts_deposits ? words.closed
                  : chest.spare           ? words.spare

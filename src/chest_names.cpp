@@ -153,6 +153,7 @@ ChestOptions read_chest_options(std::string_view ini) {
     for_each_entry(ini, "[chests]", [&](std::string_view key, std::string_view value) {
         const auto word = fold(value);
         const bool on = word != L"no" && word != L"off" && word != L"false" && word != L"0";
+        if (key == "snapshot") options.snapshot = word == L"1";
         if (key == "log_plan") options.log_plan = on;
         if (key == "move_items") options.move_items = word == L"1";
         if (key == "assign") options.assign = on;

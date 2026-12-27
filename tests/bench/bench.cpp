@@ -15,7 +15,9 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iterator>
+#include <sstream>
 #include <map>
 #include <set>
 #include <string>
@@ -62,7 +64,7 @@ struct Item {
 };
 
 // The items a player can have, as described in the files of the game.
-std::vector<Item> read_items(const std::string& data, const Rules& rules, const ChestNames::GameText& text) {
+std::vector<Item> read_items(const std::string& data, const Rules& rules, const ChestNames::GameText& text, bool include_all) {
     std::vector<Item> items;
     uint32_t count = 0;
     std::memcpy(&count, data.data(), 4);
@@ -76,7 +78,7 @@ std::vector<Item> read_items(const std::string& data, const Rules& rules, const 
         const std::string name(debug_name(info));
         const auto category = info[item_info::kCategory];
         // Leftovers of the developers have no name in the game or no category.
-        if (name.empty() || category == 0 || text(name_text_id(info)).empty()) continue;
+        if (!include_all && (name.empty() || category == 0 || text(name_text_id(info)).empty())) continue;
         items.push_back({id, info, name, rules.place(name, category).group});
     }
     std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.name < b.name; });
@@ -86,6 +88,8 @@ std::vector<Item> read_items(const std::string& data, const Rules& rules, const 
 struct Stack {
     const Item* item;
     uint32_t amount;
+    uint32_t slot = UINT32_MAX;
+    bool instance = false;
 };
 struct Base {
     std::string title, title_uk;
@@ -93,9 +97,50 @@ struct Base {
         std::string name;
         uint32_t slots;
         std::vector<Stack> stacks;
+        bool accepts = true;
     };
     std::vector<Box> chests;
 };
+
+Base read_snapshot(const std::string& data, const std::vector<Item>& items) {
+    std::istringstream input(data);
+    std::string magic;
+    size_t count;
+    if (!(input >> magic >> count) || magic != "chest-sorter-v1" || !count || count > 1024) fail("bad snapshot header");
+    std::map<uint32_t, const Item*> catalog;
+    for (const auto& item : items) catalog.emplace(item.id, &item);
+    Base base{"Snapshot", "Snapshot", {}};
+    size_t entities = 0;
+    std::set<uint32_t> ids;
+    for (size_t i = 0; i < count; ++i) {
+        auto& box = base.chests.emplace_back();
+        uint32_t id;
+        if (!(input >> id >> box.slots >> box.accepts >> std::quoted(box.name)) ||
+            !ids.insert(id).second || !box.slots || box.slots > 128 || box.slots % 8 || box.name.size() > 256) fail("bad snapshot chest");
+        entities += 1 + box.slots / 8;
+        while (true) {
+            input >> std::ws;
+            if (input.peek() == 'e') {
+                std::string end;
+                if (!(input >> end) || end != "end") fail("bad chest terminator");
+                break;
+            }
+            uint32_t slot, item, amount;
+            bool alone;
+            if (!(input >> slot >> item >> amount >> alone) || slot >= box.slots || !amount ||
+                (!box.stacks.empty() && box.stacks.back().slot >= slot)) fail("bad snapshot stack");
+            if (!catalog.contains(item)) fail("missing item " + std::to_string(item) + " in game data");
+            const auto* info = catalog.at(item)->info;
+            if (amount > max_stack(info)) fail("snapshot stack exceeds its limit");
+            if (alone != ((info[kInfoFlags] & kHasOwnState) != 0))
+                fail("snapshot item state differs from game data: " + std::to_string(item));
+            if (alone) ++entities;
+            box.stacks.push_back({catalog.at(item), amount, slot, alone});
+        }
+    }
+    if (entities > 4000 || !(input >> std::ws).eof()) fail("snapshot too large or trailing data");
+    return base;
+}
 
 class Random {
 public:
@@ -296,13 +341,14 @@ struct Bench {
         uint32_t instance = 5'000'000, id = 1000;
         for (const auto& chest : base.chests) {
             std::vector<std::vector<uint32_t>> stacks;
-            for (const auto& [item, amount] : chest.stacks) {
+            for (const auto& [item, amount, slot, saved_instance] : chest.stacks) {
+                if (slot != UINT32_MAX) stacks.resize(slot, {0, 0, 0});
                 if (known.insert(item->id).second) world.add_item(item->id, item->info);
-                const bool alone = item->info[kInfoFlags] & kHasOwnState;
+                const bool alone = slot == UINT32_MAX ? (item->info[kInfoFlags] & kHasOwnState) != 0 : saved_instance;
                 if (alone) world.add_instance(++instance);
                 stacks.push_back({item->id, amount, alone ? instance : 0});
             }
-            world.add_chest(++id, chest.name, stacks, (chest.slots + 7) / 8);
+            world.add_chest(++id, chest.name, stacks, (chest.slots + 7) / 8, chest.accepts);
         }
         world.open(1001);
 
@@ -327,6 +373,7 @@ struct Bench {
             if (!done.problem.empty()) problem(done.problem);
             if (sums(after.chests) != at_start) problem("items were lost or doubled");
             for (const auto& chest : after.chests) {
+                if (!chest.accepts_deposits) continue;
                 std::vector<ItemStack> stacks;
                 for (const auto& cell : chest.cells)
                     if (cell.stack.item_id) stacks.push_back(cell.stack);
@@ -361,6 +408,7 @@ struct Bench {
         size_t used = 0, kinds = 0;
         for (size_t i = 0; i < chests.size(); ++i) {
             const auto& chest = chests[i];
+            if (!chest.accepts_deposits) continue;
             std::set<uint32_t> inside;
             const auto has = [&](uint32_t g) {
                 return g != kNoGroup && std::find(chest.groups.begin(), chest.groups.end(), g) != chest.groups.end();
@@ -512,12 +560,18 @@ int main(int argc, char** argv) {
     }
 
     const auto items_data = read_file(data / "items.bin");
-    const auto items = read_items(items_data, setups[0].rules, bench.text);
-    const auto names = ChestNames::build(csv, setups[0].rules, bench.language, bench.text);
     const auto bases_ini = read_file(bases_path);
+    const bool replay = bases_path.extension() == ".snapshot" || bases_ini.starts_with("chest-sorter-");
+    if (replay && save) fail("cannot replace a baseline with a snapshot");
+    const auto items = read_items(items_data, setups[0].rules, bench.text, replay);
+    const auto names = ChestNames::build(csv, setups[0].rules, bench.language, bench.text);
     std::vector<Base> bases;  // the first variant of each
     std::vector<std::vector<Base>> variants;
-    for_each_part(bases_ini, "\n", [&](std::string_view line) {
+    if (replay) {
+        bases.push_back(read_snapshot(bases_ini, items));
+        variants.push_back(bases);
+    }
+    if (!replay) for_each_part(bases_ini, "\n", [&](std::string_view line) {
         if (line[0] != '[') return;
         const std::string title(line.substr(1, line.find(']') - 1));
         auto& all = variants.emplace_back();
@@ -534,7 +588,7 @@ int main(int argc, char** argv) {
                 items.size(), bases.size(), stacks);
 
     const auto baseline_path = bases_path.parent_path() / "baseline.tsv";
-    const auto baseline = save ? Results{} : read_baseline(baseline_path);
+    const auto baseline = (save || replay) ? Results{} : read_baseline(baseline_path);
     for (const auto& setup : setups) {
         Results results;
         for (const auto& all : variants) {

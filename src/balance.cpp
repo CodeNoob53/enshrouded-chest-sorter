@@ -28,6 +28,13 @@ uint32_t find_group(std::string_view name, const Rules& rules) {
 Balance Balance::parse(std::string_view ini, const Rules& rules) {
     Balance balance;
     for_each_entry(ini, "[balance]", [&](std::string_view key, std::string_view value) {
+        if (key == "pair_categories") {
+            for_each_part(value, ",", [&](std::string_view category) {
+                for (auto c = static_cast<uint32_t>(rules.subgroups_end()); c < rules.total(); ++c) {
+                    if (rules.group_name(c) == category) balance.pair_categories.insert(c);
+                }
+            });
+        }
         if (key == "same_category") read_number(value, balance.same_category);
         if (key == "other_category") read_number(value, balance.other_category);
         if (key == "shared_chest") read_number(value, balance.shared_chest);

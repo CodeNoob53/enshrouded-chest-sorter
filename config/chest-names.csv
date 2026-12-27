@@ -30,6 +30,7 @@ Shroud,0x1207729A,Shroud,
 Animal parts,,Animal parts,Частини тварин
 Trophies,0xFAC0BE1E,Trophies,Трофеї
 Essences,,Essences,Есенції
+Currency,,Currency,Валюта
 Terrain,0x51B9210C,Terrain,
 Crafting materials,,Crafting materials,Ремісничі матеріали
 Alchemy,,Alchemy,Алхімія
@@ -57,9 +58,11 @@ Fire spells,0x45CF66DC,Fire spells,Вогняні закляття
 Ice spells,0x86E57D47,Ice spells,Крижані закляття
 Lightning spells,0xBDA19336,Lightning spells,Закляття блискавки
 Healing spells,0x671022CB,Healing spells,Закляття зцілення
+Poison spells,,Poison spells,Отруйні закляття
 Health potions,0xC0BDDA38,Health potions,
 Mana potions,0x478EC2B9,Mana potions,
 Bandages,0xB70ECB75,Bandages,
+Antidotes,0x6148BDB1,Antidotes,
 Raw meat,0x0C89E7BB,Raw meat,
 Fish,0x02014DC8,Fish,
 Fruit,0x71B14D63,Fruit,
@@ -97,6 +100,7 @@ Storage,0x8BF6A685,Storage,
 Workshops,0x0AEA0F4B,Workshops,
 Sparkworks,0xF05F006C,Sparkworks,
 Wall decorations,0xBD6A466D,Wall decorations,
+Animal bait,,Animal bait,Приманки для тварин
 Animal food,,Animal food,Корм
 Costumes,0xDC789036,Costumes,
 Wards,0xA7E2A50C,Wards,
