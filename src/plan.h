@@ -69,6 +69,7 @@ struct Layout {
     struct Role {
         uint32_t slots, item;
         std::vector<uint32_t> groups;
+        bool operator==(const Role&) const = default;
     };
     std::map<uint32_t, Role> roles;
     void remember(const std::vector<Chest>& chests);

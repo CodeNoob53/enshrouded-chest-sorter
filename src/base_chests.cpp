@@ -321,6 +321,8 @@ BaseSnapshot read_base(const GameApi& api, void* ecs, const uint8_t* action) {
         if (!reader.component(entity, param::kInventorySetup, setup) || !setup.is_initialized) continue;
         RawChest chest;
         chest.id = id;
+        ChestPosition position{};
+        if (reader.component(entity, param::kTransform, position)) chest.position = position;
         chest.name = reader.name(entity, strings, chest.name_problem);
         chest.accepts_deposits = reader.accepts_deposits(entity);
         reader.read_stacks(setup, chest);
