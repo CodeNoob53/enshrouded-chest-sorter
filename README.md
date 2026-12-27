@@ -34,7 +34,8 @@ iron ore on its own. Put some iron ore inside once and the sorter can add
 both kinds. An empty named chest stays empty.
 
 If you named every chest, sorting only organizes each chest internally.
-Clear a label to return that chest to automatic distribution. The sorter
+To return a chest to automatic distribution, name it exactly `ECS AUTO`
+and press Sort. The sorter
 treats older labels it has no record of as yours.
 
 ### Let the sorter replace your labels (`rename_chests = 1`)

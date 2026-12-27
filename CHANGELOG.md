@@ -10,6 +10,7 @@ project follows [Semantic Versioning](https://semver.org).
 - Sorting a magic chest now distributes items immediately. The old `move_items`
   setting is ignored, including on upgrades. Ordinary chests and backpacks use
   the game’s sort order.
+- Name a chest `ECS AUTO` to return it to automatic sorting.
 - Use `rename_chests` as the only naming switch. The new default (0)
   protects player labels and tops up those chests by matching item ID.
   The sorter remembers its own labels across restarts and updates them. Stacks

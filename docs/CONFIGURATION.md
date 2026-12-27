@@ -62,8 +62,12 @@ and exact label in a `.name` file in `plugins/chest-sorter-layouts/`.
 These records survive restarts and changes to the INI, including `stability`.
 
 Give a chest a different name and press Sort. At `0` the sorter protects
-your new label and the contents. Clear the label to return the chest to
-automatic distribution. If the record is missing, including after an upgrade
+your new label and the contents. The game rejects blank names. With `assign = 1`,
+name the chest exactly `ECS AUTO` and press Sort to return it to automatic
+distribution. The sorter can now take items out and replace the command
+using the same rules as for an unnamed chest. Other player labels stay protected.
+
+If the record is missing, including after an upgrade
 from an older version, the sorter treats the existing label as yours.
 
 Retyping the same label is indistinguishable from leaving it alone. This
