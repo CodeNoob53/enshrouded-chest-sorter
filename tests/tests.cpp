@@ -26,6 +26,7 @@
 #include "game_text.h"
 #include "hook.h"
 #include "plan.h"
+#include "layout_store.h"
 #include "ini.h"
 #include "rename.h"
 #include "report.h"
@@ -712,6 +713,82 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         }
     };
     const auto empty = [](uint32_t id) { return Chest{id, "", {}, {}, true, 24, {}}; };
+    // A deposit in a different chest must not reshuffle two established pairs.
+    {
+        auto ore = names.groups_in("Ore").at(0);
+        std::vector<Chest> stocked = {empty(1), empty(2)};
+        add(stocked[0], "Ore", 10);
+        add(stocked[0], "Wood", 4);
+        add(stocked[1], "Metal", 9);
+        add(stocked[1], "Crafting materials", 3);
+        for (auto& chest : stocked)
+            for (const auto& s : chest.stacks)
+                if (std::find(chest.groups.begin(), chest.groups.end(), s.group) == chest.groups.end())
+                    chest.groups.push_back(s.group);
+        Layout previous;
+        previous.remember(stocked);
+        add(stocked[1], "Ore", 1);
+        std::swap(stocked[0], stocked[1]);
+        stocked[0].name = "Ore";
+        auto cold = stocked;
+        auto off = balance;
+        off.stability = 0;
+        const auto reset = plan_base(cold, rules, names, {}, off, previous);
+        CHECK(reset.moves.size() > 1);
+        auto replaced = stocked;
+        replaced[1].id = 99;
+        CHECK(plan_base(replaced, rules, names, {}, balance, previous).moves.size() == reset.moves.size());
+        const auto deposit = plan_base(stocked, rules, names, {}, balance, previous);
+        CHECK(deposit.no_space.empty() && deposit.moves.size() == 1);
+        if (deposit.moves.size() == 1) {
+            CHECK(deposit.moves.front().stack.group == ore);
+            CHECK(deposit.moves.front().from == 0 && deposit.moves.front().to == 1);
+        }
+    }
+    // When jewelry fills its chest, only armor needs to go. Prefer the
+    // equipment chest over a mixed chest that also contains tools.
+    {
+        std::vector<Chest> full = {empty(1), empty(2), empty(3), empty(4)};
+        const auto stock = [&](size_t i, const char* label, uint32_t count) {
+            add(full[i], label, count);
+            full[i].groups.push_back(names.groups_in(label).at(0));
+        };
+        stock(0, "Jewelry", 20);
+        stock(0, "Armor", 4);
+        stock(1, "Bows", 18);
+        stock(1, "Weapon gems", 1);
+        stock(2, "Staves", 19);
+        stock(2, "Shields", 1);
+        stock(2, "Runes", 2);
+        stock(3, "Tools", 5);
+        stock(3, "Wood", 10);
+        Layout previous;
+        previous.remember(full);
+        add(full[1], "Jewelry", 1);
+        const auto result = plan_base(full, rules, names, {}, balance, previous);
+        CHECK(result.no_space.empty());
+        CHECK(result.moves.size() == 5);
+        for (const auto& m : result.moves)
+            CHECK((m.from == 0 && m.to == 1) || (m.from == 1 && m.to == 0));
+    }
+    // Neither resident group fits in the remaining slots. Overflow must
+    // use the related chest and leave the old stacks untouched.
+    {
+        std::vector<Chest> tight = {empty(1), empty(2), empty(3)};
+        add(tight[0], "Jewelry", 20);
+        add(tight[0], "Armor", 4);
+        add(tight[1], "Shields", 23);
+        add(tight[2], "Wood", 14);
+        tight[0].groups = names.groups_in("Jewelry, Armor");
+        tight[1].groups = names.groups_in("Shields");
+        tight[2].groups = names.groups_in("Wood");
+        Layout previous;
+        previous.remember(tight);
+        add(tight[2], "Jewelry", 1);
+        const auto overflow = plan_base(tight, rules, names, {}, balance, previous);
+        CHECK(overflow.no_space.empty() && overflow.moves.size() == 1);
+        if (overflow.moves.size() == 1) CHECK(overflow.moves.front().from == 2 && overflow.moves.front().to == 1);
+    }
     // All four groups fit, but the two largest should share a chest.
     std::vector<Chest> pairs = {empty(1), empty(2)};
     add(pairs[0], "Ore", 10);
@@ -893,10 +970,93 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
     CHECK(room.no_space.empty() && room.moves.size() == 2);
 }
 
+void test_layout_store(const Rules& rules) {
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / ("sorter-layout-" + std::to_string(GetCurrentProcessId()) +
+                                                  "-" + std::to_string(GetTickCount64()));
+    if (!fs::create_directory(dir)) {
+        CHECK(false);
+        return;
+    }
+    std::vector<RawChest> raw(3);
+    for (uint32_t i = 0; i < raw.size(); ++i) {
+        raw[i].id = i + 1;
+        raw[i].position = ChestPosition{-9000000000LL, 42, i};
+        raw[i].accepts_deposits = i < 2;
+        raw[i].cells.resize(24);
+    }
+    Layout roles;
+    roles.roles[1] = {24, 0, {0, 1}};
+    roles.roles[2] = {24, 123, {2}};
+    {
+        LayoutStore first;
+        first.configure(dir, "settings");
+        CHECK(first.restore(raw, rules).roles.empty());
+        CHECK(first.save(raw, roles));
+        roles.roles[2].item = 456;
+        CHECK(first.save(raw, roles));
+    }
+    LayoutStore next;
+    next.configure(dir, "settings");
+    std::swap(raw[0], raw[1]);
+    raw[0].id = 1;
+    raw[1].id = 2;
+    raw[1].name = "New name";
+    const auto restored = next.restore(raw, rules);
+    CHECK(restored.roles.size() == 2);
+    if (restored.roles.size() == 2) {
+        CHECK(restored.roles.at(1).item == 456);
+        CHECK(restored.roles.at(2).groups == roles.roles.at(1).groups);
+    }
+    // An import only matches unique item sets, regardless of order or quantities.
+    LayoutStore seed;
+    seed.configure(dir / "legacy", "settings");
+    CHECK(!seed.export_seed(raw, roles));
+    raw[0].cells[0].stack.item_id = 100;
+    raw[1].cells[3].stack.item_id = 200;
+    CHECK(seed.export_seed(raw, roles));
+    raw[1].cells[3].stack.amount = 12;
+    std::swap(raw[1].cells[3], raw[1].cells[5]);
+    CHECK(seed.restore(raw, rules).roles.size() == 2);
+    raw[1].cells[5].stack.item_id = 201;
+    CHECK(seed.restore(raw, rules).roles.empty());
+    fs::remove(dir / "legacy" / "import.layout");
+    fs::remove(dir / "legacy");
+    auto other = raw;
+    other[0].position = other[1].position;
+    CHECK(!next.save(other, roles) && next.restore(other, rules).roles.empty());
+    other[0].position.reset();
+    CHECK(!next.save(other, roles));
+    other[0].position = ChestPosition{0, 0, 0};
+    CHECK(next.restore(other, rules).roles.empty());
+    CHECK(next.save(other, roles));
+    CHECK(next.restore(other, rules).roles.at(2).item == 456);
+    CHECK(next.restore(raw, rules).roles.at(1).item == 456);
+    other[0].cells.resize(32);
+    CHECK(next.restore(other, rules).roles.empty());
+    other = raw;
+    other[1].cells.resize(8);
+    CHECK(next.restore(other, rules).roles.empty());
+    next.configure(dir, "changed settings");
+    CHECK(next.restore(raw, rules).roles.empty());
+    next.configure(dir, "settings");
+    roles.roles[1].groups = {kNoGroup};
+    CHECK(next.save(raw, roles));
+    CHECK(next.restore(raw, rules).roles.empty());
+    for (const auto& entry : fs::directory_iterator(dir)) {
+        CHECK(entry.path().extension() == ".layout");
+        std::ofstream(entry.path(), std::ios::trunc) << "chest-layout-v1\ntruncated";
+        CHECK(next.restore(raw, rules).roles.empty());
+        fs::remove(entry.path());
+    }
+    fs::remove(dir);
+}
+
 void test_balance(const Rules& rules, const std::string& ini, const std::string& csv) {
     const auto names = ChestNames::build(csv, rules, "en-US", [](uint32_t) { return ""; });
     const auto group = [&](const char* name) { return names.groups_in(name).at(0); };
     const auto shipped = Balance::parse(ini, rules);
+    CHECK(shipped.stability == 50 && Balance::parse("[balance]\nstability=0\n", rules).stability == 0);
     CHECK(shipped.affinity(group("Tools"), group("Weapons"), rules) == 100);
     CHECK(shipped.affinity(group("Staves"), group("Tools"), rules) == 20);  // both ways, and for kinds
     CHECK(shipped.affinity(group("Cloth"), group("Wood"), rules) == shipped.same_category);
@@ -1386,6 +1546,7 @@ int main(int argc, char** argv) {
     test_assign_groups(rules, ini, csv);
     test_subgroups(rules, csv);
     test_categories(rules, ini, csv);
+    test_layout_store(rules);
     test_balance(rules, ini, csv);
     test_names_to_give();
     test_scan();

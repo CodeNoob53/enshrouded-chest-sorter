@@ -145,6 +145,26 @@ Section `[balance]` has the general points.
 | `shared_chest` | 30 | the chest is shared by several groups anyway |
 | `crowded` | 15 | taken away for every group the chest already holds. Not a limit |
 | `already_there` | 10 | the group already lies there |
+| `stability` | 50 | points for each stack transfer avoided by keeping the previous layout |
+
+After a successful sort, the mod saves group assignments under
+`plugins/chest-sorter-layouts/`. On restart it matches deposit-enabled
+chests by exact coordinates and capacity. Names, list order and temporary
+IDs can change. Identical arrangements at identical coordinates share a
+file even in different worlds.
+
+A changed set of chests, a damaged file or different `chest-sorter.ini`
+contents trigger a fresh plan. Missing or duplicate positions limit reuse
+to memory. To reset everything, close the game and move the layout folder
+outside `plugins`. Protected names (`rename_my_names = 0`) disable reuse.
+
+With positive `stability`, the sorter also tries that layout with the current
+contents. If a shared chest fills up, it tries moving the smallest group that
+frees enough slots. If no whole group fits, only the incoming group can
+overflow into a related chest or a spare one.
+A trial must fit everything and save moves. A trial with no transfers wins
+immediately. Otherwise, saved moves times `stability` must reach
+`same_category`. Set `stability = 0` to always plan from scratch.
 
 ## Names and translations
 

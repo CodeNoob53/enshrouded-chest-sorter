@@ -5,7 +5,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -16,6 +18,7 @@
 #include "game_text.h"
 #include "hook.h"
 #include "plan.h"
+#include "layout_store.h"
 #include "rename.h"
 #include "report.h"
 #include "sorter.h"
@@ -35,6 +38,10 @@ bool g_names_checked = false;
 GameText g_game_text;
 ChestOptions g_options;
 Balance g_balance;
+LayoutStore g_store;
+Layout g_layout;
+bool g_layout_saved = false;
+std::map<uint32_t, std::optional<ChestPosition>> g_positions;
 GameApi g_game{};
 TransferApi g_transfer{};
 bool g_can_transfer = false;
@@ -76,6 +83,10 @@ void reload_rules_if_changed() {
     std::ifstream file(path, std::ios::binary);
     if (!file) return;
     const std::string text{std::istreambuf_iterator<char>(file), {}};
+    g_layout.roles.clear();
+    g_positions.clear();
+    g_layout_saved = false;
+    g_store.configure(g_directory / "chest-sorter-layouts", text);
     g_rules = Rules::parse(text);
     g_options = read_chest_options(text);
     g_balance = Balance::parse(text, g_rules);
@@ -220,10 +231,32 @@ void distribute_items(void* ecs, const uint8_t* action) {
         }
     }
     auto chests = make_chests(snapshot.chests, g_rules, names, game_text);
-    const auto plan = plan_base(chests, g_rules, names, g_options, g_balance);
+    const bool persist = g_options.assign && g_options.rename_my_names && g_balance.stability > 0;
+    if (persist) {
+        decltype(g_positions) positions;
+        for (const auto& c : snapshot.chests)
+            if (c.accepts_deposits) positions.emplace(c.id, c.position);
+        if (positions != g_positions) {
+            g_positions = std::move(positions);
+            g_layout_saved = false;  // An imported layout still needs its position file.
+            g_layout = g_store.restore(snapshot.chests, g_rules);
+            if (g_options.log_plan && !g_layout.roles.empty()) log("Restored chest layout from disk");
+        }
+    }
+    const auto plan = plan_base(chests, g_rules, names, g_options, g_balance, g_layout);
     if (g_options.move_items) {
         // A name tells what lies in the chest, so it is given only after moving.
         if (move_items(ecs, action, snapshot.chests, chests, plan, names, ukrainian)) {
+            if (persist) {
+                Layout current;
+                current.remember(chests);
+                if (!g_layout_saved || current.roles != g_layout.roles) {
+                    g_layout = std::move(current);
+                    g_layout_saved = g_store.save(snapshot.chests, g_layout);
+                    if (g_options.log_plan)
+                        log(g_layout_saved ? "Chest layout saved" : "Could not save chest layout. Keeping it in memory only.");
+                }
+            }
             rename_later(snapshot, chests, ukrainian);
         }
     } else {

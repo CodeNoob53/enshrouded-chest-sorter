@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -63,8 +64,19 @@ void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNa
 // Works out where the stacks belong. Nothing is moved.
 Plan plan_distribution(std::vector<Chest> chests);
 
+// Roles from the last successful sort. Never retain stacks or game pointers.
+struct Layout {
+    struct Role {
+        uint32_t slots, item;
+        std::vector<uint32_t> groups;
+        bool operator==(const Role&) const = default;
+    };
+    std::map<uint32_t, Role> roles;
+    void remember(const std::vector<Chest>& chests);
+};
+
 // Both together, and such that sorting once more moves nothing or as little as
 // possible: what lies where has an influence on what a chest is chosen for.
 // Without options.assign the chests keep the groups they have.
 Plan plan_base(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names, const ChestOptions& options = {},
-               const Balance& balance = {});
+               const Balance& balance = {}, const Layout& previous = {});

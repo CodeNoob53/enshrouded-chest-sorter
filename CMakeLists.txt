@@ -38,7 +38,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS .git/logs/HEAD)
 configure_file(src/version.h.in generated/version.h @ONLY)
 
 add_library(sorter STATIC
-  src/rules.cpp src/sorter.cpp src/hook.cpp src/scan.cpp src/chest_names.cpp src/plan.cpp src/base_chests.cpp
+  src/rules.cpp src/sorter.cpp src/hook.cpp src/scan.cpp src/chest_names.cpp src/plan.cpp src/layout_store.cpp src/base_chests.cpp
   src/game_text.cpp src/balance.cpp src/transfer.cpp src/report.cpp src/base_plan.cpp src/rename.cpp)
 target_include_directories(sorter PUBLIC src ${CMAKE_BINARY_DIR}/generated)
 

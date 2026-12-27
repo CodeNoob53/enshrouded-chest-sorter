@@ -5,6 +5,15 @@ project follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+
+- Remember automatic chest assignments across restarts by position and capacity.
+
+### Changed
+
+- Reduce reshuffling after deposits by reusing the last sorted layout in memory.
+  Adjust the preference with `stability` in `[balance]`.
+
 ## [0.5.0] - 2026-12-27
 
 ### Added

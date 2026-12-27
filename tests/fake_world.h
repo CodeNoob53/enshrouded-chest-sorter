@@ -123,6 +123,7 @@ public:
             put(setup, p * 4, page_id);
             setup[0x40 + p] = 4;
             auto* const page = component(add_entity(page_id), 0x148, 0x60);
+            pages_[page_id] = page;
             for (uint32_t s = 0; s < 8 && p * 8 + s < stacks.size(); ++s) {
                 std::memcpy(page + s * 12, stacks[p * 8 + s].data(), 12);
             }
@@ -163,7 +164,13 @@ public:
         }
     }
 
+    void deposit(uint32_t inventory, uint32_t index, uint32_t item, uint32_t instance) {
+        const uint32_t stack[] = {item, 1, instance};
+        std::memcpy(pages_.at(inventory) + index * sizeof(stack), stack, sizeof(stack));
+    }
+
 private:
+    std::map<uint32_t, uint8_t*> pages_;
     static constexpr uint64_t kCapacity = 4096;
     static constexpr uint32_t kMaxNames = 1024, kNodeSize = 0x140;
 

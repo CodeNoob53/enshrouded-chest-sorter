@@ -1,5 +1,7 @@
 #pragma once
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,12 +42,15 @@ struct Cell {
     ItemStack stack;
 };
 
+using ChestPosition = std::array<int64_t, 3>;
+
 struct RawChest {
     uint32_t id = 0;
     std::string name;
     std::string name_problem;  // why a chest that seems to have a name has none here
     bool accepts_deposits = false;
     std::vector<Cell> cells;
+    std::optional<ChestPosition> position;  // exact fixed-point world coordinates
 };
 
 struct BaseSnapshot {

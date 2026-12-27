@@ -21,6 +21,7 @@ public:
     int other_category = 0;   // the same, if the categories differ
     int shared_chest = 30;    // the chest is shared by several groups anyway
     int crowded = 15;         // taken away for every group the chest already holds
+    int stability = 50;       // extra points for keeping a group together in its current chest
     int already_there = 10;   // all of the group already lies in the chest
 
 private:

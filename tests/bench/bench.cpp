@@ -7,6 +7,9 @@
 //                             [affinity]; "Tools=Armor 90, Weapons 5; same_category=60"
 //                             changes several. Can be repeated.
 //     --show "First days"     prints this base before and after
+//     --deposit 3 12345       add one item with ID 12345 to chest 3 of a snapshot after settling
+//     --export-layout <path>  export a migration seed from an already sorted snapshot
+//     --layout-dir <path>     persist the first snapshot sort across runs (positions by row)
 //     --save                  keeps the results as the new baseline
 #include <windows.h>
 
@@ -30,6 +33,7 @@
 #include "hook.h"
 #include "ini.h"
 #include "plan.h"
+#include "layout_store.h"
 #include "report.h"
 #include "scan.h"
 #include "sorter.h"
@@ -286,6 +290,7 @@ struct Metric {
 };
 // Less is better everywhere. Only "moved" is neither good nor bad.
 constexpr Metric kMetrics[] = {
+    {"old", "old moved", "старих"},          {"blocked", "loot blocked", "застрягло"},
     {"moved", "moved", "перенесено"},           {"stuck", "no space", "не влізло"},
     {"foreign", "foreign", "чужих"},            {"again", "again", "вдруге"},
     {"nameless", "nameless", "без назви"},      {"scattered", "scattered", "розкидано"},
@@ -301,6 +306,9 @@ struct Bench {
     ChestNames::GameText text;
     bool ukrainian;
     int broken = 0;
+    LayoutStore* store = nullptr;
+    bool export_layout = false;
+    uint32_t deposit_chest = 0, deposit_item = 0;
 
     using Sums = std::map<std::pair<uint32_t, uint32_t>, uint64_t>;
     static Sums sums(const std::vector<RawChest>& chests) {
@@ -332,8 +340,8 @@ struct Bench {
         }
     }
 
-    // Presses Sort three times in a world with this base.
-    Result run(const Base& base, const Setup& setup, bool show) {
+    // Three presses without changes, then a deposit and two more presses.
+    Result run(const Base& base, const Setup& setup, bool show, const std::vector<Item>& items) {
         g_rules = &setup.rules;
         const auto names = ChestNames::build(csv, setup.rules, language, text);
         FakeWorld world;
@@ -348,7 +356,10 @@ struct Bench {
                 if (alone) world.add_instance(++instance);
                 stacks.push_back({item->id, amount, alone ? instance : 0});
             }
-            world.add_chest(++id, chest.name, stacks, (chest.slots + 7) / 8, chest.accepts);
+            ++id;
+            // Older snapshots have no coordinates. Simulate one position per row.
+            const auto x = store ? 50.0f + static_cast<float>(id - 1000) / 256.0f : 50.0f;
+            world.add_chest(id, chest.name, stacks, (chest.slots + 7) / 8, chest.accepts, -1, true, x);
         }
         world.open(1001);
 
@@ -358,19 +369,79 @@ struct Bench {
             ++broken;
         };
         Sums at_start;
-        for (int press = 0; press < 3; ++press) {
+        Layout previous;
+        std::set<std::pair<uint32_t, uint32_t>> loot;
+        for (int press = 0; press < 5; ++press) {
             auto before = read_base(game, world.ecs(), world.action());
             if (!before.problem.empty() || !before.opened_is_in_base) {
                 problem("cannot read the base " + before.problem);
                 return result;
             }
             if (press == 0) at_start = sums(before.chests);
+            if (press == 3) {
+                // Use new item IDs or unique instances to tell loot apart from old stacks.
+                std::set<uint32_t> wanted;
+                for (const auto& item : items)
+                    if (known.contains(item.id) && item.group != kNoGroup) wanted.insert(item.group);
+                auto next = items.begin();
+                for (const auto& chest : before.chests) {
+                    if (!chest.accepts_deposits || (deposit_chest && chest.id - 1000 != deposit_chest)) continue;
+                    for (const auto& cell : chest.cells) {
+                        if (loot.size() == (deposit_item ? 1u : 3u)) break;
+                        if (cell.stack.item_id) continue;
+                        next = std::find_if(next, items.end(), [&](const Item& item) {
+                            if (deposit_item) return item.id == deposit_item;
+                            return !known.contains(item.id) && !item.name.empty() && wanted.contains(item.group) &&
+                                   !text(name_text_id(item.info)).empty();
+                        });
+                        if (next == items.end()) break;
+                        const auto& item = *next++;
+                        wanted.erase(item.group);
+                        const bool alone = (item.info[kInfoFlags] & kHasOwnState) != 0;
+                        if (known.insert(item.id).second) world.add_item(item.id, item.info);
+                        else if (!alone) fail("cannot distinguish identical mergeable loot");
+                        if (alone) world.add_instance(++instance);
+                        loot.emplace(item.id, alone ? instance : 0);
+                        world.deposit(cell.inventory, cell.index, item.id, alone ? instance : 0);
+                        ++at_start[{item.id, alone ? instance : 0}];
+                    }
+                    if (!loot.empty()) break;
+                }
+                if (loot.empty() && deposit_item) fail("cannot deposit item");
+                if (loot.empty()) break;
+                before = read_base(game, world.ecs(), world.action());
+                if (!before.problem.empty() || sums(before.chests) != at_start) {
+                    problem("deposit failed");
+                    return result;
+                }
+            }
             if (const auto wrong = tidy_chests(game, world.ecs(), world.action(), before.chests, setup.rules); !wrong.empty()) problem(wrong);
             auto chests = make_chests(before.chests, setup.rules, names, text);
-            const auto plan = plan_base(chests, setup.rules, names, setup.options, setup.balance);
+            if (press == 0 && store && export_layout) {
+                // Explicit migration of the player's existing arrangement. A
+                // fresh automatic plan might already move the groups we want.
+                std::map<uint32_t, std::set<uint32_t>> locations;
+                for (const auto& c : chests)
+                    if (c.accepts_deposits)
+                        for (const auto& s : c.stacks) locations[s.group].insert(c.id);
+                for (auto& c : chests) {
+                    c.groups.clear();
+                    if (!c.accepts_deposits) continue;
+                    for (const auto& s : c.stacks) {
+                        if (s.group == kNoGroup) fail("cannot import an unclassified item");
+                        const auto g = locations[s.group].size() > 1 && s.subgroup != kNoGroup ? s.subgroup : s.group;
+                        if (std::find(c.groups.begin(), c.groups.end(), g) == c.groups.end()) c.groups.push_back(g);
+                    }
+                }
+                previous.remember(chests);
+            } else if (press == 0 && store) {
+                previous = store->restore(before.chests, setup.rules);
+                std::printf("Restored %zu chest roles from disk\n", previous.roles.size());
+            }
+            const auto plan = plan_base(chests, setup.rules, names, setup.options, setup.balance, previous);
             const auto done = distribute(game, api, world.ecs(), world.action(), before.chests, plan);
             const auto after = read_base(game, world.ecs(), world.action());
-            if (!done.problem.empty()) problem(done.problem);
+            if (!done.problem.empty() || done.must_stop) problem(done.problem);
             if (sums(after.chests) != at_start) problem("items were lost or doubled");
             for (const auto& chest : after.chests) {
                 if (!chest.accepts_deposits) continue;
@@ -378,6 +449,22 @@ struct Bench {
                 for (const auto& cell : chest.cells)
                     if (cell.stack.item_id) stacks.push_back(cell.stack);
                 if (!is_sorted_by_rules(stacks, setup.rules)) problem("a chest is not in order");
+            }
+            if (done.problem.empty() && !done.must_stop) {
+                previous.remember(chests);
+                if (press == 0 && store && export_layout) {
+                    if (!plan.moves.empty() || !plan.no_space.empty() || !store->export_seed(before.chests, previous))
+                        fail("export requires an already sorted snapshot with distinct chest contents");
+                } else if (press == 0 && store && !store->save(before.chests, previous)) problem("cannot save layout");
+            }
+            if (press >= 3) {
+                if (show) std::printf("After deposit #%d: %s\n", press - 2,
+                                      report(chests, {done.moved, plan.no_space}, names, ukrainian, true).c_str());
+                for (const auto& move : done.moved)
+                    if (!loot.contains({move.stack.item_id, move.stack.instance_id})) ++result["old"];
+                if (press == 3) result["blocked"] = static_cast<double>(plan.no_space.size());
+                if (press == 4) result["again"] += static_cast<double>(done.moved.size());
+                continue;
             }
             if (press) {
                 result["again"] += static_cast<double>(done.moved.size());
@@ -440,7 +527,7 @@ size_t width(const std::string& text) {
     return static_cast<size_t>(std::count_if(text.begin(), text.end(), [](char c) { return (c & 0xC0) != 0x80; }));
 }
 std::string pad(const std::string& text, size_t size, bool right = false) {
-    const std::string space(size > width(text) ? size - width(text) : 0, ' ');
+    const std::string space(size > width(text) ? size - width(text) : 1, ' ');
     return right ? space + text : text + space;
 }
 std::string number(double value) {
@@ -472,7 +559,7 @@ void print_table(const std::vector<Base>& bases, const Results& results, const R
         for (const auto& m : kMetrics) {
             const auto value = now.contains(m.key) ? now.at(m.key) : 0;
             auto text = number(value);
-            if (old) {
+            if (old && old->contains(m.key)) {
                 const auto was = old->contains(m.key) ? old->at(m.key) : 0;
                 if (std::abs(value - was) > 0.04) {
                     const bool neutral = std::string_view(m.key) == "moved";
@@ -514,11 +601,22 @@ int main(int argc, char** argv) {
     const fs::path data = argv[2], config = argv[3], bases_path = argv[4];
     uint32_t language = kUkrainian;
     std::vector<std::string> tries, shows;
+    uint32_t deposit_chest = 0, deposit_item = 0;
+    fs::path layout_dir;
+    bool export_layout = false;
     bool save = false;
     for (int i = 5; i < argc; ++i) {
         const std::string option = argv[i];
         if (option == "--save") {
             save = true;
+        } else if (i + 1 < argc && (option == "--layout-dir" || option == "--export-layout")) {
+            if (!layout_dir.empty()) fail("choose one layout option");
+            layout_dir = argv[++i];
+            export_layout = option == "--export-layout";
+        } else if (i + 2 < argc && option == "--deposit") {
+            deposit_chest = static_cast<uint32_t>(std::stoul(argv[++i]));
+            deposit_item = static_cast<uint32_t>(std::stoul(argv[++i]));
+            if (!deposit_chest || !deposit_item) fail("expected --deposit <chest number> <item ID>");
         } else if (i + 1 < argc && option == "--language") {
             language = static_cast<uint32_t>(std::stoul(argv[++i]));
         } else if (i + 1 < argc && option == "--try") {
@@ -562,6 +660,17 @@ int main(int argc, char** argv) {
     const auto items_data = read_file(data / "items.bin");
     const auto bases_ini = read_file(bases_path);
     const bool replay = bases_path.extension() == ".snapshot" || bases_ini.starts_with("chest-sorter-");
+    LayoutStore store;
+    if (!layout_dir.empty()) {
+        if (!replay || !tries.empty() || !setups.front().options.assign || !setups.front().options.rename_my_names ||
+            setups.front().balance.stability <= 0) fail("--layout-dir needs a snapshot and automatic layout reuse without --try");
+        store.configure(layout_dir / "bench-layouts", ini);
+        bench.store = &store;
+        bench.export_layout = export_layout;
+    }
+    if (deposit_item && !replay) fail("--deposit needs a snapshot");
+    bench.deposit_chest = deposit_chest;
+    bench.deposit_item = deposit_item;
     if (replay && save) fail("cannot replace a baseline with a snapshot");
     const auto items = read_items(items_data, setups[0].rules, bench.text, replay);
     const auto names = ChestNames::build(csv, setups[0].rules, bench.language, bench.text);
@@ -597,7 +706,7 @@ int main(int argc, char** argv) {
             if (show) std::printf("\n=== %s %s\n", (bench.ukrainian ? base.title_uk : base.title).c_str(), setup.title.c_str());
             auto& average = results[base.title];
             for (const auto& variant : all) {
-                for (const auto& [key, value] : bench.run(variant, setup, show && &variant == &base)) average[key] += value / static_cast<double>(all.size());
+                for (const auto& [key, value] : bench.run(variant, setup, show && &variant == &base, items)) average[key] += value / static_cast<double>(all.size());
             }
         }
         std::printf("\n%s\n", setup.title.empty() ? (bench.ukrainian ? "Налаштування з файлу" : "Settings of the file") : setup.title.c_str());
