@@ -8,13 +8,21 @@ project follows [Semantic Versioning](https://semver.org).
 ### Added
 
 - Remember automatic chest assignments across restarts by position and capacity.
-- Replay the latest magic chest layout with sorter_bench. The log includes
-  chest IDs and occupied slots. Set `snapshot = 0` to skip the local export.
 
 ### Changed
 
 - Reduce reshuffling after deposits by reusing the last sorted layout in memory.
   Adjust the preference with `stability` in `[balance]`.
+
+## [0.5.0] - 2026-12-27
+
+### Added
+
+- Replay the latest magic chest layout with sorter_bench. The log includes
+  chest IDs and occupied slots. Set `snapshot = 0` to skip the local export.
+
+### Changed
+
 - Reserve room for related resources, separate gold coins from terrain and
   use the contents to distinguish chests with the same category name.
 - Group creature drops and crafting materials by use. Separate animal bait,
@@ -128,7 +136,8 @@ Game revision 1326332 (Steam build 27410447). Not yet verified in a running game
 - The mod stays inactive if it does not recognise the game version.
 - `tools/dump_items.py` lists the internal item names of the installed game.
 
-[Unreleased]: https://github.com/CodeNoob53/enshrouded-chest-sorter/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/CodeNoob53/enshrouded-chest-sorter/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/CodeNoob53/enshrouded-chest-sorter/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/CodeNoob53/enshrouded-chest-sorter/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/CodeNoob53/enshrouded-chest-sorter/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/CodeNoob53/enshrouded-chest-sorter/compare/v0.1.0...v0.2.0
