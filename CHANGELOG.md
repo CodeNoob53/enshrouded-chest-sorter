@@ -12,6 +12,8 @@ project follows [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- Reduce reshuffling after deposits by reusing the last sorted layout in memory.
+  Adjust the preference with `stability` in `[balance]`.
 - Reserve room for related resources, separate gold coins from terrain and
   use the contents to distinguish chests with the same category name.
 - Group creature drops and crafting materials by use. Separate animal bait,
