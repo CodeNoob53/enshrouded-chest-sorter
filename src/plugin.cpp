@@ -267,8 +267,13 @@ void distribute_items(void* ecs, const uint8_t* action) {
     for (size_t i = 0; i < chests.size(); ++i) {
         const auto& raw = snapshot.chests[i];
         chests[i].auto_named = LayoutStore::unique_position(snapshot.chests, i) && g_store.automatic_name(raw);
-        if (g_options.log_plan && raw.accepts_deposits && !raw.name.empty())
-            log("Chest #" + std::to_string(raw.id) + (chests[i].auto_named ? " label: mod" : " label: player or unknown"));
+        if (g_options.log_plan && raw.accepts_deposits) {
+            const auto label = chests[i].auto_command() ? "ECS AUTO" :
+                               chests[i].auto_named ? (raw.name.empty() ? "mod (cleared)" : "mod") :
+                               !raw.name_problem.empty() ? "unreadable" :
+                               raw.name.empty() ? "unnamed" : "player or unknown";
+            log("Chest #" + std::to_string(raw.id) + " label: " + label);
+        }
     }
     const bool persist = g_options.assign && g_balance.stability > 0;
     if (persist) {

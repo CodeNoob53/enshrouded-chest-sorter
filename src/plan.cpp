@@ -6,7 +6,17 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <string_view>
 #include <tuple>
+
+// Match the whole command, independent of the game's language and system locale.
+bool Chest::auto_command() const {
+    constexpr std::string_view command = "ecs auto";
+    return std::equal(name.begin(), name.end(), command.begin(), command.end(), [](char input, char expected) {
+        if (input >= 'A' && input <= 'Z') input = static_cast<char>(input + ('a' - 'A'));
+        return input == expected;
+    });
+}
 
 namespace {
 

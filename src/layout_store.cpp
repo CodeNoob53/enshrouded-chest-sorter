@@ -172,10 +172,13 @@ bool LayoutStore::automatic_name(const RawChest& chest) const {
     const auto path = directory_ / (std::to_string(fingerprint(key)) + ".name");
     const auto saved = read_layout(path);
     if (!saved.starts_with(key)) return false;
-    if (!chest.name.empty() && saved == name_record(key, chest.cells.size(), chest.name)) return true;
-    // An observed edit or deletion revokes the previous label, even if the
-    // player later types exactly the old name. Never store the player's text.
-    const auto cleared = name_record(key, chest.cells.size(), "");
-    if (saved != cleared) write_data(path, cleared);
+    // A confirmed automatic clear (mixed contents) is a valid managed state.
+    // It matches only an empty name, never a subsequent player label.
+    if (saved == name_record(key, chest.cells.size(), chest.name)) return true;
+
+    // An observed edit revokes the previous label even if the player later
+    // types it again. Keep this distinct from a zero-length automatic label.
+    const auto revoked = key + "revoked\n";
+    if (saved != revoked) write_data(path, revoked);
     return false;
 }
