@@ -1,18 +1,24 @@
 cmake_minimum_required(VERSION 3.21)
 
-# The version comes from the git tags, nothing has to be edited for a release.
-# The tag v1.2.3 gives "1.2.3". Commits after it give "1.2.4-dev.N+commit", where N
-# counts them, so every commit has its own version, newer than the last release.
-execute_process(COMMAND git describe --tags --long --dirty --match "v[0-9]*"
+# Exact tags include the preview suffix. Windows numeric fields use the core.
+execute_process(COMMAND git describe --first-parent --tags --long --dirty --match "v[0-9]*"
   WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
   OUTPUT_VARIABLE GIT_DESCRIBE OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-if(GIT_DESCRIBE MATCHES "^v([0-9]+)\\.([0-9]+)\\.([0-9]+)-([0-9]+)-g([0-9a-f]+(-dirty)?)$")
-  set(MOD_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}")
-  set(MOD_FULL_VERSION "${MOD_VERSION}")
-  if(NOT CMAKE_MATCH_4 EQUAL 0 OR CMAKE_MATCH_6)
-    math(EXPR NEXT_PATCH "${CMAKE_MATCH_3} + 1")
-    set(MOD_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${NEXT_PATCH}")
-    set(MOD_FULL_VERSION "${MOD_VERSION}-dev.${CMAKE_MATCH_4}+${CMAKE_MATCH_5}")
+if(DEFINED DEV_BUILD)
+  if(NOT DEV_BUILD MATCHES "^([0-9]+[.][0-9]+[.][0-9]+)-dev[.][0-9]+[+][0-9a-f]+$")
+    message(FATAL_ERROR "Invalid DEV_BUILD")
+  endif()
+  set(MOD_VERSION "${CMAKE_MATCH_1}")
+  set(MOD_FULL_VERSION "${DEV_BUILD}")
+elseif(GIT_DESCRIBE MATCHES "^v([0-9]+[.][0-9]+)[.]([0-9]+)(-(alpha|beta|rc)[.][0-9]+)?-([0-9]+)-g([0-9a-f]+(-dirty)?)$")
+  set(MOD_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}")
+  set(MOD_FULL_VERSION "${MOD_VERSION}${CMAKE_MATCH_3}")
+  if(NOT CMAKE_MATCH_5 EQUAL 0 OR CMAKE_MATCH_7)
+    if(NOT CMAKE_MATCH_3)
+      math(EXPR NEXT_PATCH "${CMAKE_MATCH_2} + 1")
+      set(MOD_VERSION "${CMAKE_MATCH_1}.${NEXT_PATCH}")
+    endif()
+    set(MOD_FULL_VERSION "${MOD_VERSION}-dev.${CMAKE_MATCH_5}+${CMAKE_MATCH_6}")
   endif()
 else()
   set(MOD_VERSION "0.0.0")

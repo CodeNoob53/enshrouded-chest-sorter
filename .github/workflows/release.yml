@@ -1,13 +1,18 @@
-# Runs after every merge into main. The weight of the merged pull requests
-# decides whether there is a release and which number grows, see docs/RELEASING.md.
+# Runs after every merge into main. The release type and weight
+# decide whether there is a release and which number grows, see docs/RELEASING.md.
 name: Release
 on:
   push:
     branches: [main]
   workflow_dispatch:
     inputs:
+      release_type:
+        description: Release stage or auto to follow merged pull requests
+        type: choice
+        default: auto
+        options: [auto, none, dev, alpha, beta, rc, release]
       version:
-        description: Only to choose the number yourself, for example 1.0.0
+        description: Optional target X.Y.Z (auto with a target means release)
         required: false
 
 permissions:
@@ -36,21 +41,26 @@ jobs:
       - name: Choose the version, write the history, tag
         id: next
         env:
+          RELEASE_TYPE: ${{ inputs.release_type || 'auto' }}
           WANTED_VERSION: ${{ inputs.version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           python tools/release.py prepare
       - name: Build and test
-        if: steps.next.outputs.version
+        env:
+          DEV_BUILD: ${{ steps.next.outputs.dev }}
+        if: steps.next.outputs.version || steps.next.outputs.dev
         run: |
-          cmake -B build -A x64
+          args=()
+          if [[ -n "$DEV_BUILD" ]]; then args+=("-DDEV_BUILD=$DEV_BUILD"); fi
+          cmake -B build -A x64 "${args[@]}"
           cmake --build build --config Release --parallel
           ctest --test-dir build -C Release --output-on-failure
       - name: Package
-        if: steps.next.outputs.version
+        if: steps.next.outputs.version || steps.next.outputs.dev
         env:
-          VERSION: ${{ steps.next.outputs.version }}
+          VERSION: ${{ steps.next.outputs.version || steps.next.outputs.dev }}
         run: |
           grep -qF "MOD_FULL_VERSION \"$VERSION\"" build/generated/version.h || { echo "::error::The build has another version"; exit 1; }
           mkdir -p dist/package/plugins
@@ -59,6 +69,13 @@ jobs:
           (cd dist/package && 7z a "../enshrouded-chest-sorter-$VERSION.zip" .)
           (cd dist && sha256sum "enshrouded-chest-sorter-$VERSION.zip" > SHA256SUMS.txt)
       # Both or nothing. Up to here nothing has left this machine.
+      - uses: actions/upload-artifact@v7
+        if: steps.next.outputs.dev
+        with:
+          name: enshrouded-chest-sorter-${{ steps.next.outputs.dev }}
+          path: dist/package
+          retention-days: 30
+          if-no-files-found: error
       - name: Push the history and the tag
         if: steps.next.outputs.version && steps.next.outputs.push == 'true'
         env:

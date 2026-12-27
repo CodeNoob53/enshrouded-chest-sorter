@@ -2,8 +2,8 @@
 
 [Back to the readme](../README.md)
 
-A release comes out by itself after a pull request is merged into `main`. The
-number, the change history, the tag and the archive are all made by
+Every merge into `main` starts the release workflow. The pull request controls
+whether it publishes a build. The workflow lives in
 [release.yml](../.github/workflows/release.yml).
 
 - [The number](#the-number)
@@ -24,61 +24,75 @@ depends on the weight of the change.
 | `high` | old settings or the old way to install stop working | 0.3.1 → 0.4.0 | 1.4.2 → 2.0.0 |
 | `none` | documentation, tests, workflows | no release | no release |
 
-If several changes are released together, the heaviest one counts. Versions below
-1.0 are marked as pre-releases.
+The largest pending weight since the last public tag sets the target. A dev
+build creates no tag, so a later fix retains the weight of a pending feature.
+The first public preview locks the target until the final release. For example,
+a medium change after 0.6.1 can go through 0.7.0-alpha.1, 0.7.0-alpha.2 and
+0.7.0-rc.1 before becoming 0.7.0. Stages can be skipped. Going back from rc
+to beta requires a new target.
 
 ## What to do in a pull request
 
-1. Write the weight into the description, the template has a line for it:
-   `Вага зміни: середня` or `Change weight: medium`.
-2. If the weight is not `none`, describe the change under `[Unreleased]` in
-   [CHANGELOG.md](../CHANGELOG.md), in the form of
-   [Keep a Changelog](https://keepachangelog.com).
+Fill in both fields. For example, to test a feature internally use
 
-The owner of the repository can set a label `version:low`, `version:medium`,
-`version:high` or `version:none`. The label wins over the description. A pull
-request of anybody else needs the label: the author only proposes.
+```text
+Вага зміни: середня
+Тип релізу: dev
+```
 
-The check `weight` stops a pull request that
+English field names are `Change weight` and `Release type`. Use one stage.
 
-- has no weight, or no label from the owner if it is not the owner's,
-- changes the mod and has a smaller weight than its commits say: `feat` is at
-  least `medium`, `fix` at least `low`, and `!` after the type is `high`,
-- changes `src/` or `config/` and says `none`,
-- needs a release and has no entry in the change history.
+| Type | Result on main |
+| --- | --- |
+| `none` | No new release. Pair with `без ваги` or `none` for docs, tests and CI. |
+| `dev` | A downloadable Actions artifact for 30 days. No public tag. |
+| `alpha`, `beta`, `rc` | GitHub pre-release. Each stage starts at 1. |
+| `release` | Stable GitHub release, including for 0.x. |
 
-With a label the second and the third only warn.
+The PR field also accepts `prerelease` as shorthand for `beta`.
+The owner can override either field using a `version:*` weight label or a
+`release:*` type label (for example `version:medium` and `release:rc`).
+External contributions require both labels.
 
-Before merging, run the tests against the current game executable. GitHub cannot
-do this, the game is not in the repository.
+The required `weight` check verifies the pair, stage order, and the change
+history. Only changes touching `src/` or `config/` qualify for an automatic
+release. For these changes, `fix` needs low, `feat` medium and breaking changes
+high. The owner's weight label can downgrade the commit and path checks to
+warnings for shipped files. Every nonzero weight needs a change under
+`[Unreleased]` in [CHANGELOG.md](../CHANGELOG.md), including dev builds.
+
+Before merging mod changes, test against the current game executable locally.
 
 ## What happens after the merge
 
-1. The weights of all pull requests merged since the last tag are collected.
-2. `[Unreleased]` becomes the section of the new version with the date.
-3. The mod is built and tested, the zip and `SHA256SUMS.txt` are made.
-4. The commit `chore: release X.Y.Z` and the tag are pushed, both or none.
-5. The GitHub Release is published.
-
-If something fails up to step 3, nothing has been published. Fix it with another
-pull request, or run the workflow again. If step 5 fails, the next run finishes
-the same version.
-
-A published version is never replaced. A mistake is fixed in the next one.
+1. The newest merged PR selects the stage. A maintenance PR with type `none`
+   skips publication even with pending changes. Their weight is retained
+   for the next build. Use a manual stage to publish pending work.
+2. A preview gets its own tag and commit. Its notes come from `[Unreleased]`,
+   which stays intact. A final release moves all these notes into a dated
+   section with a comparison against the previous final tag.
+3. The workflow builds and tests the mod, checks its version, and packages it.
+   Only public releases push the commit and tag atomically and publish a zip
+   with SHA256SUMS.txt. The protected main branch uses the release deploy key.
+4. If publication stops after the push, rerun with `auto` and no target to
+   finish that tag. Published versions are never overwritten.
 
 ## Builds between releases
 
-The version is not written in any file, it is counted from the tags. A build that
-is not a release is called `X.Y.Z-dev.N+commit`: the next patch version, the number
-of commits since the last tag, and the commit. `-dirty` at the end means that the
-sources were changed after the commit; such a build is not given to anybody.
+Every PR has a test build in Checks → CI → Artifacts. Local and PR builds
+use the next patch after a final tag or the current preview target. The
+suffix `-dev.N+commit` counts commits since that tag. A dirty working tree
+adds `-dirty`. Only share builds from clean sources.
 
-Every pull request has a ready build under Checks → CI → Artifacts, to try it in
-the game before merging.
+After merging a dev PR, download the target-version build from Actions →
+Release → Artifacts. Here N counts first-parent commits since the last final
+tag, so numbers can skip. Rerunning the same commit keeps its version.
 
 ## Special cases
 
-- **Version 1.0.0** is a decision and not a weight: Actions → Release → Run
-  workflow, and enter `1.0.0`.
-- **Pushing to `main`** is closed for people. Only the release workflow may do it,
-  with the deploy key from the secret `RELEASE_DEPLOY_KEY`.
+In Actions → Release → Run workflow, choose `main` and a stage. Leave the
+target blank to follow the pending weight or promote the current preview
+without another PR. Use `none` to skip that run. With `auto`, a supplied
+target requests a final release. Enter only the numeric core, for example
+`1.0.0`, to choose the first major release explicitly. A public release needs
+nonempty notes. Repeating a preview stage without new changes does nothing.

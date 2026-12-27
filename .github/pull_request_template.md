@@ -9,6 +9,9 @@ Closes #
 Остаточно вирішує власник міткою version:* / The owner has the last word with a version:* label.
 -->
 Вага зміни:
+<!-- none (без ваги / no weight), dev (CI), alpha, beta, rc, release (stable).
+Мітка release:* має пріоритет / A release:* label overrides this line. -->
+Тип релізу:
 
 ## Що зроблено / What was done
 
