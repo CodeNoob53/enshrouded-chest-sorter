@@ -755,6 +755,23 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         }
     };
     const auto empty = [](uint32_t id) { return Chest{id, "", {}, {}, true, 24, {}}; };
+    // While a potion chest is protected, a shared food chest takes its role.
+    // Returning it should move one stack back, not drain eleven into food.
+    {
+        std::vector<Chest> boxes{empty(1), empty(2)};
+        boxes[0].name = "ecs auto";
+        boxes[1].groups = {names.groups_in("Cooked food").at(0), names.groups_in("Potions").at(0)};
+        add(boxes[0], "Potions", 11);
+        add(boxes[1], "Cooked food", 5);
+        add(boxes[1], "Potions", 1);
+        Layout previous;
+        previous.remember(boxes);
+        const auto restored = plan_base(boxes, rules, names, {}, balance, previous);
+        CHECK(restored.no_space.empty() && restored.moves.size() == 1);
+        if (!restored.moves.empty())
+            CHECK(restored.moves[0].from == 1 && restored.moves[0].to == 0);
+        CHECK(boxes[0].assigned && !boxes[0].spare && boxes[0].suggested_name == "Potions");
+    }
     // All named chests are receive-only, even if their label matches a group.
     {
         std::vector<Chest> boxes{empty(1), empty(2), empty(3), empty(4)};
