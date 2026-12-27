@@ -147,10 +147,16 @@ Section `[balance]` has the general points.
 | `already_there` | 10 | the group already lies there |
 | `stability` | 50 | points for each stack transfer avoided by keeping the previous layout |
 
-Automatic sorting remembers the groups of the last successfully sorted base in
-memory. It matches chests by ID and capacity. Restarting the game, reloading
-the settings or sorting a different set of chests starts a fresh layout.
-Protected names (`rename_my_names = 0`) disable reuse.
+After a successful sort, the mod saves group assignments under
+`plugins/chest-sorter-layouts/`. On restart it matches deposit-enabled
+chests by exact coordinates and capacity. Names, list order and temporary
+IDs can change. Identical arrangements at identical coordinates share a
+file even in different worlds.
+
+A changed set of chests, a damaged file or different `chest-sorter.ini`
+contents trigger a fresh plan. Missing or duplicate positions limit reuse
+to memory. To reset everything, close the game and move the layout folder
+outside `plugins`. Protected names (`rename_my_names = 0`) disable reuse.
 
 With positive `stability`, the sorter also tries that layout with the current
 contents. If a shared chest fills up, it tries moving the smallest group that

@@ -7,6 +7,7 @@ project follows [Semantic Versioning](https://semver.org).
 
 ### Added
 
+- Remember automatic chest assignments across restarts by position and capacity.
 - Replay the latest magic chest layout with sorter_bench. The log includes
   chest IDs and occupied slots. Set `snapshot = 0` to skip the local export.
 

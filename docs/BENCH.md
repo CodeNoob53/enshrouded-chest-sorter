@@ -38,6 +38,25 @@ positions, quantities, deposit flags and whether a stack has its own instance.
 The bench creates new entity IDs and does not reproduce equipment stats.
 It simulates transfers even with `move_items = 0`. A snapshot is not a save backup.
 
+## Testing restarts
+
+Use `--layout-dir <folder>` on two separate snapshot runs with the same
+settings. The bench reads and writes `<folder>/bench-layouts/` only for
+the first sort, before synthetic deposits. Snapshots omit world coordinates,
+so the bench assigns a simulated position to each row. Align corresponding
+rows first. Check the number of restored roles and the moved column.
+
+To migrate a sorted snapshot from an older build, run it with
+`--export-layout <folder>`. Export adopts the current contents as the intended groups, so only use a
+snapshot taken **after** sorting and before depositing new items. It
+requires zero moves with those groups, no blocked moves
+and a unique combination of item types and capacity for each participating
+chest. Copy only `bench-layouts/import.layout` to the game's
+`plugins/chest-sorter-layouts/`. This optional file contains item IDs.
+It is considered only when the base has no position file and every chest
+matches. Amounts and row order may differ. After a successful sort the
+normal position file takes precedence. Keep layout files private.
+
 ## Adding loot
 
 After three sorts the bench deposits up to three distinct new items from
