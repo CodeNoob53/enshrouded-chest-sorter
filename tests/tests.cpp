@@ -420,6 +420,33 @@ void test_assign_groups(const Rules& rules, const std::string& ini, const std::s
     std::printf("without names: %zu, %zu, %zu, %zu moves\n", later_unnamed[0], later_unnamed[1], later_unnamed[2], later_unnamed[3]);
 }
 
+void test_deferred_names() {
+    FakeWorld world;
+    WaitingNames queue;
+    const auto now = WaitingNames::Clock::now();
+    const auto tick = std::chrono::milliseconds(16);
+    const std::vector<Rename> changes = {{0, 11, "Old", "New", 43}};
+    queue.put(world.server_state(), changes, now, true);
+    CHECK(queue.take(world.server(), now + tick).renames.empty());
+    auto next = queue.take(world.server(), now + tick * 2);
+    CHECK(next.problem.empty() && next.renames.size() == 1);
+    if (!next.renames.empty()) CHECK(next.renames[0].expected_id == 43);
+    CHECK(queue.take(world.server(), now + tick * 3).renames.empty());
+
+    queue.put(world.server_state(), changes, now, true);
+    CHECK(!queue.take(nullptr, now + tick).problem.empty());
+    CHECK(queue.take(world.server(), now + tick * 2).renames.empty());
+    queue.put(world.server_state(), changes, now, true);
+    CHECK(!queue.take(world.server(), now + std::chrono::seconds(6)).problem.empty());
+
+    // A later sort supersedes the previous batch.
+    queue.put(world.server_state(), changes, now, true);
+    queue.put(world.server_state(), {}, now + tick);
+    CHECK(queue.take(world.server(), now + tick * 2).renames.empty());
+    queue.put(world.server_state(), changes, now);
+    CHECK(queue.take(world.server(), now + tick).renames.size() == 1);
+}
+
 void test_names_to_give() {
     const auto chest = [](uint32_t id, const char* name, const char* suggested, bool assigned, bool accepts = true) {
         Chest c{id, name, {}, suggested, accepts, 8, {}};
@@ -498,7 +525,8 @@ void test_real_lookups(uint8_t* module, uint8_t* sort_routine, const Rules& rule
         CHECK(max_stack(chest[0].cells[0].stack.info) == 250 && max_stack(nullptr) == 1);
         CHECK(chest[1].cells.size() == 24 && chest[1].cells[8].stack.instance_id == 77);
         CHECK(chest[1].cells[8].inventory == 1201 && chest[1].cells[8].index == 0);
-        CHECK(chest[2].name.empty());
+        CHECK(chest[2].name.empty() && !chest[2].name_id);
+        CHECK(chest[0].name_id.value_or(0) != 0);
         CHECK(!chest[3].accepts_deposits && !chest[4].accepts_deposits && chest[5].accepts_deposits);
     }
 
@@ -549,8 +577,10 @@ void test_real_lookups(uint8_t* module, uint8_t* sort_routine, const Rules& rule
     CHECK(read_base(api, world.ecs(), world.action()).problem.empty());
     // An unnamed chest is not a problem, a name without text is.
     CHECK(base.chests[0].name_problem.empty() && base.chests[2].name_problem.empty());
+    const auto prior_id = base.chests[0].name_id;
     world.forget_names();
     base = read_base(api, world.ecs(), world.action());
+    CHECK(base.chests[0].name_id == prior_id && prior_id.value_or(0) != 0);
     CHECK(base.chests[0].name.empty() && !base.chests[0].name_problem.empty() && base.chests[2].name_problem.empty());
     world.move_player_out();
     CHECK(!read_base(api, world.ecs(), world.action()).problem.empty());
@@ -1385,10 +1415,19 @@ void test_real_rename(uint8_t* module, uint8_t* sort_routine) {
     waiting.put(state, first, now);
     CHECK(!waiting.take(world.server(), now + std::chrono::minutes(1)).problem.empty());
 
+    const auto old = read_base(game, world.ecs(), world.action()).chests;
+    taken.renames.front().expected_id = old[0].name_id;
+    const std::vector<Rename> stale = {{0, 11, "", "Stale", 0}, {1, 12, "Old", "", old[0].name_id}};
+    const auto skipped = rename_chests(api, world.server(), stale);
+    CHECK(skipped.done.empty() && skipped.superseded == 2 && skipped.problem.empty());
+    CHECK(name_of(0) == "Руда" && name_of(1) == "мій ящик");
     auto result = rename_chests(api, world.server(), taken.renames);
     CHECK(result.gone.size() == 1 && result.gone[0].chest == 99);
     CHECK(result.problem.empty() && !result.must_stop && result.done.size() == 4);
     CHECK(name_of(0) == "Дерево" && name_of(1).empty() && name_of(2) == "Дерево" && name_of(3) == std::string(256, 'x'));
+    const auto cleared = read_base(game, world.ecs(), world.action()).chests;
+    CHECK(cleared[1].name_id == 0 && cleared[1].name_problem.empty());
+    CHECK(cleared[0].name_id == cleared[2].name_id && cleared[0].name_id != old[0].name_id);
     // Two chests share one text, and a text nobody needs leaves the table.
     CHECK(world.name_uses("Дерево") == 2 && world.name_uses("Руда") == 0 && world.name_uses("мій ящик") == 0);
     const auto count = world.name_count();
@@ -1548,6 +1587,7 @@ int main(int argc, char** argv) {
     test_categories(rules, ini, csv);
     test_layout_store(rules);
     test_balance(rules, ini, csv);
+    test_deferred_names();
     test_names_to_give();
     test_scan();
     if (argc == 3) test_real_game(argv[2], rules, csv, nullptr, 34);

@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -12,8 +13,7 @@
 
 // Gives names to chests the way the game does it when a player types one: the
 // server gets a message with the chest and the text, puts the text into its table
-// and the id of the text into the chest. The game then sends it to all players and
-// saves it.
+// and the id of the text into the chest. Persistence is checked separately.
 
 struct RenameApi {
     struct Text {
@@ -37,6 +37,7 @@ struct Rename {
     size_t number;  // index of the chest, for the log
     uint32_t chest;
     std::string from, to;  // an empty "to" takes the name away
+    std::optional<uint64_t> expected_id;  // protect edits made between planning and the server tick
 };
 
 // Which chests need another name after the plan was carried out.
@@ -46,6 +47,7 @@ struct Renaming {
     std::string problem;     // empty if every chest has its new name
     bool must_stop = false;  // the game may be in a state nobody expects
     std::vector<Rename> done;
+    size_t superseded = 0;
     std::vector<Rename> gone;  // the game does not know these chests any more
 };
 
@@ -60,7 +62,8 @@ public:
     using Clock = std::chrono::steady_clock;
 
     // state is BaseSnapshot::state. Replaces what was waiting.
-    void put(const void* state, std::vector<Rename> renames, Clock::time_point now = Clock::now());
+    void put(const void* state, std::vector<Rename> renames, Clock::time_point now = Clock::now(),
+             bool after_transfer = false);
 
     struct Taken {
         std::string problem;  // why the names must not be given
@@ -74,4 +77,5 @@ private:
     std::vector<Rename> renames_;
     const void* state_ = nullptr;
     Clock::time_point time_;
+    bool skip_tick_ = false;
 };

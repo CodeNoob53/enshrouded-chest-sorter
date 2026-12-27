@@ -144,12 +144,32 @@ entity and the text. Its handler is `0x140E825A0`, called once per tick:
 3. The id is written into the component. An entity without one gets it from
    `0x140967600`.
 
-The mod does the same steps with the same functions. The sort handler runs as one of
-many systems and must not change the table, so it only leaves a list of names. The only
-call of the message handler goes through the mod, which gives the waiting names right
-after it. The handler gets the server object, not the state with `BasicPlayerInfos`: the
-server owns that state at `+0x1D8`, the world at `+0x1D0` and the table at `+0x58`. From there on they are ordinary names: the game sends new texts to the players
-and saves them with the world.
+The sort handler queues names for the server's player message handler. That handler
+gets the server object, which owns the state at `+0x1D8`, the world at `+0x1D0`
+and the table at `+0x58`. After a transfer the mod skips one invocation before
+applying names. A change to the current text ID since planning cancels the queued
+rename for that chest. An unreadable name is not an invitation to overwrite it.
+
+### Checking persistence
+
+A lookup in the live string table cannot verify a world save. In affected saves
+the table contained the new text while the chest still referenced the old ID,
+no longer present in the table. This occurred on chests involved in transfers.
+Delaying the write tests whether separating the two changes helps. The exact
+point at which the game serializes a chest has not been confirmed.
+
+With Python and `zstandard` installed, use
+`python tools/check_saved_names.py <world.ksd> [backup ...]` on local files
+after the game finishes saving. This read-only tool recognizes the observed
+SV2C v2 table and a specific chest record pattern inside Zstandard frames.
+It prints no text. Exit 1 indicates references missing from the table and
+2 means the format or data could not be checked. Empty records can be
+intentional. A clean report cannot prove that every name is the expected one.
+
+For an in-game test, log a transfer that changes an existing name. Verify the
+new name before quitting, then compare the save and the first read after
+restart by position. Repeat with an autosave and with a quick normal exit.
+Keep logs private since they include chest coordinates and names.
 
 The full message handler is found by signature, and the other functions are taken from
 its calls. If anything differs, renaming is off and the rest works. The mod stops at 1000

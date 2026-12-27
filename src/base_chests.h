@@ -50,6 +50,7 @@ struct RawChest {
     std::string name_problem;  // why a chest that seems to have a name has none here
     bool accepts_deposits = false;
     std::vector<Cell> cells;
+    std::optional<uint64_t> name_id;  // absent component vs present with ID 0
     std::optional<ChestPosition> position;  // exact fixed-point world coordinates
 };
 

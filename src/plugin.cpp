@@ -158,10 +158,14 @@ bool move_items(void* ecs, const uint8_t* action, const std::vector<RawChest>& r
     return result.problem.empty() && !result.must_stop;
 }
 
-void rename_later(const BaseSnapshot& snapshot, const std::vector<Chest>& chests, bool ukrainian) {
+void rename_later(const BaseSnapshot& snapshot, const std::vector<Chest>& chests, bool ukrainian, bool moved) {
     if (!g_can_rename) return;
     g_ukrainian = ukrainian;
-    g_waiting.put(snapshot.state, names_to_give(chests, g_options));
+    auto pending = names_to_give(chests, g_options);
+    std::erase_if(pending, [&](const Rename& r) { return !snapshot.chests[r.number].name_problem.empty(); });
+    for (auto& r : pending) r.expected_id = snapshot.chests[r.number].name_id.value_or(0);
+    if (g_options.log_plan && moved && !pending.empty()) log("Deferring chest names for one server tick after transfer");
+    g_waiting.put(snapshot.state, std::move(pending), WaitingNames::Clock::now(), moved);
 }
 
 // Gives the waiting names, right after the game has handled the names typed by players.
@@ -170,6 +174,8 @@ void rename_now(void* server) {
     if (reason.empty() && renames.empty()) return;
     const std::lock_guard lock(g_mutex);
     auto result = reason.empty() ? rename_chests(g_rename, server, renames) : Renaming{reason};
+    if (g_options.log_plan && result.superseded)
+        log("Skipped names changed since planning: " + std::to_string(result.superseded));
     if (g_options.log_plan && !result.done.empty()) log(report_names(result.done, g_ukrainian));
     if (result.problem.empty() && !result.gone.empty()) {
         result.problem = "the game does not know " + std::to_string(result.gone.size()) + " of the chests";
@@ -216,7 +222,16 @@ void distribute_items(void* ecs, const uint8_t* action) {
         log("\n" + now() + (language.empty() ? " The language of the game is unknown, using English names" : ""));
     }
     for (const auto& raw : snapshot.chests) {
-        if (!raw.name_problem.empty()) log("Chest #" + std::to_string(raw.id) + ": " + raw.name_problem);
+        if (!raw.name_problem.empty()) {
+            log("Chest #" + std::to_string(raw.id) + ": " + raw.name_problem);
+            if (!g_options.rename_my_names) return;  // unreadable may be a protected custom name
+        }
+        if (g_options.log_plan && raw.accepts_deposits && raw.position) {
+            const auto& pos = *raw.position;
+            log("Chest #" + std::to_string(raw.id) + " at " + std::to_string(pos[0]) + "," +
+                std::to_string(pos[1]) + "," + std::to_string(pos[2]) + " name ID " +
+                (raw.name_id ? std::to_string(*raw.name_id) : raw.name_problem.empty() ? "absent" : "unreadable"));
+        }
     }
     if (g_options.log_plan && g_options.snapshot) {
         std::ofstream file(g_directory / "chest-sorter.snapshot", std::ios::binary);
@@ -257,7 +272,7 @@ void distribute_items(void* ecs, const uint8_t* action) {
                         log(g_layout_saved ? "Chest layout saved" : "Could not save chest layout. Keeping it in memory only.");
                 }
             }
-            rename_later(snapshot, chests, ukrainian);
+            rename_later(snapshot, chests, ukrainian, !plan.moves.empty());
         }
     } else {
         log(report(chests, plan, names, ukrainian, false));
