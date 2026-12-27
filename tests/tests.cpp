@@ -1026,13 +1026,18 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
     }
     // Return one player chest to automatic sorting without entering a blank label.
     auto released = plain;
-    released[0].name = "ECS AUTO";
+    released[0].name = "ecs auto";
     const auto returned = plan_base(released, rules, names);
     const auto updates = names_to_give(released, {});
     CHECK(std::any_of(updates.begin(), updates.end(), [](const auto& r) {
-        return r.number == 0 && r.to != "ECS AUTO";
+        return r.number == 0 && r.to != "ecs auto";
     }));
-    for (const auto* label : {"AUTO", "ECS AUTO 2", "ecs auto", "My ECS AUTO"}) {
+    for (const auto* label : {"ECS AUTO", "ecs auto", "Ecs Auto", "ecS AuTo"}) {
+        auto command = plain[0];
+        command.name = label;
+        CHECK(!command.protected_name({}));
+    }
+    for (const auto* label : {"AUTO", "ECS AUTO 2", "ecsauto", "My ECS AUTO", "ecs  auto", "ecs aut"}) {
         auto player = plain[0];
         player.name = label;
         CHECK(player.protected_name({}));
@@ -1198,6 +1203,7 @@ void test_layout_store(const Rules& rules) {
         CHECK(store.record_name(*box.position, box.cells.size(), saved));
         box.name.clear();
         CHECK(!restart.automatic_name(box));
+        CHECK(!store.automatic_name(box));  // revoked, not a mod-issued clear
         box.name = saved;
         CHECK(!restart.automatic_name(box));
         CHECK(store.record_name(*box.position, box.cells.size(), saved));
@@ -1206,7 +1212,26 @@ void test_layout_store(const Rules& rules) {
         box.cells.resize(24);
         CHECK(!restart.automatic_name(box));
         CHECK(store.record_name(*box.position, box.cells.size(), saved));
+        // Replay the observed sequence: the sorter labels a chest, clears
+        // the label for mixed groups, then assigns another after a restart.
+        CHECK(restart.automatic_name(box));
         CHECK(store.record_name(*box.position, box.cells.size(), ""));
+        box.name.clear();
+        box.name_id = 0;
+        LayoutStore reloaded;
+        reloaded.configure(folder, "stability=0");
+        CHECK(reloaded.automatic_name(box));
+        CHECK(reloaded.automatic_name(box));
+        CHECK(reloaded.record_name(*box.position, box.cells.size(), "Трофеї"));
+        box.name = "Трофеї";
+        box.name_id = 1632125781010566474ULL;
+        CHECK(restart.automatic_name(box));
+        CHECK(reloaded.record_name(*box.position, box.cells.size(), ""));
+        box.name = "Запас";
+        CHECK(!restart.automatic_name(box));
+        box.name.clear();
+        CHECK(!restart.automatic_name(box));
+        box.name = saved;
         CHECK(!restart.automatic_name(box));
         for (const auto& entry : fs::directory_iterator(folder)) {
             CHECK(entry.path().extension() == ".name");
