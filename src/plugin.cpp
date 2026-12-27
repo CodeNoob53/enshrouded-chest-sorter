@@ -35,6 +35,7 @@ bool g_names_checked = false;
 GameText g_game_text;
 ChestOptions g_options;
 Balance g_balance;
+Layout g_layout;
 GameApi g_game{};
 TransferApi g_transfer{};
 bool g_can_transfer = false;
@@ -76,6 +77,7 @@ void reload_rules_if_changed() {
     std::ifstream file(path, std::ios::binary);
     if (!file) return;
     const std::string text{std::istreambuf_iterator<char>(file), {}};
+    g_layout.roles.clear();
     g_rules = Rules::parse(text);
     g_options = read_chest_options(text);
     g_balance = Balance::parse(text, g_rules);
@@ -220,10 +222,11 @@ void distribute_items(void* ecs, const uint8_t* action) {
         }
     }
     auto chests = make_chests(snapshot.chests, g_rules, names, game_text);
-    const auto plan = plan_base(chests, g_rules, names, g_options, g_balance);
+    const auto plan = plan_base(chests, g_rules, names, g_options, g_balance, g_layout);
     if (g_options.move_items) {
         // A name tells what lies in the chest, so it is given only after moving.
         if (move_items(ecs, action, snapshot.chests, chests, plan, names, ukrainian)) {
+            g_layout.remember(chests);
             rename_later(snapshot, chests, ukrainian);
         }
     } else {
