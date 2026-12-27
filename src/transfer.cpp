@@ -184,16 +184,28 @@ Steps make_steps(const std::vector<RawChest>& chests, const Plan& plan, std::spa
         return Step{cell.inventory, cell.index, stack.item_id, stack.instance_id, amount, stack.info};
     };
     std::vector<ItemStack> moving;
+    std::set<std::pair<size_t, size_t>> taken;
     for (const auto& move : plan.moves) {
         const bool known = move.from < slots.size() && move.to < slots.size() && move.stack.slot < slots[move.from].size();
         auto* const stack = known ? &slots[move.from][move.stack.slot] : nullptr;
         if (!stack || stack->item_id != move.stack.item_id || stack->instance_id != move.stack.instance_id ||
-            stack->amount != move.stack.amount || !describes(stack->info, stack->item_id)) {
+            stack->amount != (move.source_amount ? move.source_amount : move.stack.amount) ||
+            !move.stack.amount || move.stack.amount > stack->amount ||
+            (stack->instance_id && move.stack.amount != stack->amount) || !describes(stack->info, stack->item_id)) {
             return {"the plan does not fit the chests", {}, {}};
         }
-        steps.takes.push_back(step_for(move.from, move.stack.slot, *stack, stack->amount));
+        // The game takes a whole slot. Split it across destinations and
+        // return any remainder to its original slot in the same transaction.
+        if (taken.emplace(move.from, move.stack.slot).second)
+            steps.takes.push_back(step_for(move.from, move.stack.slot, *stack, stack->amount));
         moving.push_back(*stack);
-        *stack = {};
+        moving.back().amount = move.stack.amount;
+        stack->amount -= move.stack.amount;
+        if (!stack->amount) *stack = {};
+    }
+    for (const auto& [from, slot] : taken) {
+        const auto& rest = slots[from][slot];
+        if (rest.amount) steps.puts.push_back(step_for(from, slot, rest, rest.amount));
     }
     std::set<std::pair<size_t, size_t>> leaving;
     for (const auto& move : later) leaving.insert({move.from, move.stack.slot});
@@ -321,6 +333,14 @@ std::vector<Move> in_order(const std::vector<RawChest>& chests, std::vector<Move
     std::vector<Move> result;
     const auto known = [&](const Move& m) { return m.from < free.size() && m.to < free.size(); };
     if (!std::all_of(moves.begin(), moves.end(), known)) return moves;
+    // These deposits never depend on another move. Keep their order even
+    // across transaction boundaries. Only the final part can free a slot.
+    const auto first = std::find_if(moves.begin(), moves.end(), [](const Move& m) { return !m.source_amount; });
+    for (auto it = moves.begin(); it != first; ++it) {
+        result.push_back(*it);
+        if (it->stack.amount == it->source_amount) ++free[it->from];
+    }
+    moves.erase(moves.begin(), first);
     const auto emit = [&](size_t i) {
         result.push_back(moves[i]);
         moves.erase(moves.begin() + static_cast<std::ptrdiff_t>(i));

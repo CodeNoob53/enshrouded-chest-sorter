@@ -38,6 +38,8 @@ struct Rename {
     uint32_t chest;
     std::string from, to;  // an empty "to" takes the name away
     std::optional<uint64_t> expected_id;  // protect edits made between planning and the server tick
+    std::optional<ChestPosition> position;
+    size_t capacity = 0;
 };
 
 // Which chests need another name after the plan was carried out.

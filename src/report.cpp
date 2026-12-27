@@ -66,6 +66,7 @@ std::string contents(const Chest& chest, const Words& words) {
 }
 
 std::string group_list(const Chest& chest, const ChestNames& names) {
+    if (!chest.assigned && !chest.spare && !chest.name.empty()) return chest.name;
     if (chest.only_item && !chest.suggested_name.empty()) return chest.suggested_name;
     std::string text;
     for (const auto group : chest.groups) text += (text.empty() ? "" : ", ") + names.display_name(group);
@@ -113,6 +114,8 @@ std::string report(const std::vector<Chest>& chests, const Plan& plan, const Che
                 std::to_string(chest.slots) + "], " +
                 (chest.name.empty() ? words.no_name : "\"" + chest.name + "\"") + " (" + contents(chest, words) + ") → " +
                 (!chest.accepts_deposits ? words.closed
+                 : !chest.assigned && !chest.spare && !chest.name.empty()
+                     ? (ukrainian ? "лише поповнення" : "receive only")
                  : chest.spare           ? words.spare
                  : chest.groups.empty()  ? words.left_alone
                                          : group_list(chest, names)) +
