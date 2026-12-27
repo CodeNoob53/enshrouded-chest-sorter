@@ -2,8 +2,9 @@
 
 **English** · [Українська](CONFIGURATION.uk.md) · [Back to the readme](../README.md)
 
-Both files are in the `plugins` folder. The mod reads them again on every sort:
-save the file, press Sort, look at the result.
+Edit `plugins/chest-sorter.ini` for sorting rules and `plugins/chest-names.csv`
+for names and translations. Save as UTF-8 and press Sort again. The mod reads
+chest names when sorting the base.
 
 - [Switches](#switches)
 - [Groups](#groups)
@@ -14,28 +15,71 @@ save the file, press Sort, look at the result.
 - [Names and translations](#names-and-translations)
 - [Leaving a chest out](#leaving-a-chest-out)
 
-Text after `;` is a comment. Group names in `chest-sorter.ini` are always
-English, whatever language you play in.
+Edit existing lines and preserve the spelling and case of section names and
+keys. Text after `;` is a comment. Rule examples show excerpts. Keep the
+other lines in each section.
 
 ## Switches
 
-Section `[chests]`, `1` is yes and `0` is no.
+Press Sort in a magic chest to distribute items across your base immediately.
+Ordinary chests and your backpack use the game’s usual sort order.
 
-| Option | `1` | `0` |
+Use `1` for on and `0` for off. The four switches under `[chests]` at
+the end of [chest-sorter.ini](../config/chest-sorter.ini) ship with these values.
+
+```ini
+[chests]
+rename_chests   = 0
+assign          = 1
+snapshot        = 1
+log_plan        = 1
+```
+
+### Names and transfers
+
+| `rename_chests` | `assign` | What happens when you press Sort |
 | --- | --- | --- |
-| `snapshot` | with `log_plan`, save chest names and slots to `chest-sorter.snapshot` on each base sort | skip the snapshot |
-| `log_plan` | write to the log what goes where | write only problems |
-| `move_items` | sorting any magic chest of the base moves the items between all of them | nothing is moved. This is the default |
-| `assign` | the mod decides what each chest is for | only chests named after a group take part |
-| `rename_chests` | after moving, each chest is named after what lies in it. Needs `move_items = 1` | no name is changed |
-| `rename_my_names` | a chest with a name is a chest like any other, its name is replaced or removed | the name stays and says what the chest takes |
+| 0 | 1 | Top up chests you named. Distribute surplus among the others and label them by contents. |
+| 0 | 0 | Only top up chests you named. Surplus stays in the source chest. Labels stay unchanged. |
+| 1 | 0 or 1 | Redistribute across all eligible chests and update their labels. Existing names have no influence. |
 
-With `rename_my_names = 0` a chest called `Ore` takes nothing but ore, and a
-chest with a name that is not a group is left alone.
+With `rename_chests = 0`, chests you named are sorted internally and never give
+items away. Only matching item types enter. If “Wood” contains only twigs,
+it accepts more twigs but no logs. Empty chests you named take nothing.
 
-A chest whose groups have nothing in common has no name. The log tells every old and
-new name. A name is plain text: all players see it in the language of the player whose
-game runs the world.
+The sorter can split 50 copper ore into 10 for one chest you named and 15 for
+another. With `assign = 1` the remaining 25 enter automatic distribution.
+With `assign = 0` they stay in the source chest. Items with individual state
+are never split.
+
+With `rename_chests = 1` the mod can replace or clear any label. Switching
+back to `0` still lets the sorter update its own labels.
+
+### How the sorter recognizes its labels
+
+After the game confirms a rename, the sorter saves the position, capacity
+and exact label in a `.name` file in `plugins/chest-sorter-layouts/`.
+These records survive restarts and changes to the INI, including `stability`.
+
+Give a chest a different name and press Sort. At `0` the sorter protects
+your new label and the contents. Clear the label to return the chest to
+automatic distribution. If the record is missing, including after an upgrade
+from an older version, the sorter treats the existing label as yours.
+
+Retyping the same label is indistinguishable from leaving it alone. This
+also applies to a replacement chest or one in another world with the same
+position, capacity and label.
+
+### Diagnostics
+
+- `log_plan = 1` logs transfers, name changes, chest coordinates and capacity
+  problems in `plugins/chest-sorter.log`. At `0` status messages and errors
+  are still logged.
+- `snapshot = 1` requires `log_plan = 1`. Each base sort overwrites
+  `plugins/chest-sorter.snapshot` with names and contents before transfers.
+  The [test bench](BENCH.md) uses this file. It cannot restore your world.
+
+Turning both switches off still allows transfers.
 
 ## Groups
 
@@ -72,6 +116,11 @@ The mod reads item names and categories at sort time. It does not load a
 recipe database. When updating the defaults, keep your own switches in
 `[chests]` and update `chest-names.csv` alongside the rules.
 
+**Example edit.** To put ore before tools, move the entire `Ore` line above
+`Tools`. Keep `Alchemy = Material_*` below specific materials and
+`Everything else = *` last. A broad rule placed earlier catches those items
+first. Patterns ignore ASCII letter case.
+
 ## Subgroups
 
 Section `[subgroups]`: a narrower kind inside a group.
@@ -82,11 +131,14 @@ Maces = Weapons: *_Mace*
 Twigs = Wood: *_Twigs
 ```
 
-A subgroup stays with its group until it fills a whole chest. Then it gets a
-chest of its own: `Maces` instead of `Weapons`.
+Subgroup rules run within the selected parent group. Their order controls
+the order inside that group. For example, move the `Logs` line above `Twigs`
+to put logs before twigs within `Wood`.
 
-A group that needs several chests is divided by its subgroups: `Swords, Axes` in
-one, `Bows, Wands` in another.
+When a subgroup fills a typical chest, it can get its own chest and name,
+such as “Maces”. The sorter uses the middle capacity in a sorted list of
+eligible chests. Weapons spread over several chests might be labeled
+“Swords, Axes” and “Bows, Wands”.
 
 ## Categories
 
@@ -97,9 +149,13 @@ Section `[categories]`: groups that belong together.
 Supplies = Potions, Consumables, Cooked food, Raw food
 ```
 
-If there are more groups than chests, groups of one category share a chest.
+When chests are scarce, the sorter favors groups in the same category.
+Here `Supplies` defines a category for the mod. A pattern such as `@Weapons`
+in `[groups]` reads a category from the game.
 
 ## How a chest gets its name
+
+These rules apply to chests the sorter labels automatically.
 
 | In the chest | Name |
 | --- | --- |
@@ -117,35 +173,51 @@ the list exceeds 256 UTF-8 bytes. A plan can still have identical names.
 
 ## Balance
 
-With `pair_categories = Resources` in `[balance]`, when more groups need
-space than there are free chests, a new resource chest reserves room for
-its closest remaining partner if the whole partner fits. Its affinity must
-exceed `same_category` plus the nonnegative part of `already_there`. When
-sharing, a close neighbour helps unless another scores below `same_category`.
-List category keys separated by commas or leave the value empty to disable.
+During automatic assignment, a chest with room for the whole group takes
+priority. Scores break the tie between comparable candidates. They express
+preferences rather than probabilities. These are the shipped values.
 
-When a group has to share a chest, every chest with enough room gets points and
-the group goes where there are most. It is not a chance: the same chests always
-give the same plan.
+```ini
+[balance]
+pair_categories = Resources
+same_category   = 50
+other_category  = 0
+shared_chest    = 30
+crowded         = 15
+stability       = 50
+already_there   = 10
+```
 
-Section `[affinity]` says how well two groups go together, from 0 to 100. A pair
-has to be written only once, and subgroups work too.
+| Option | Effect |
+| --- | --- |
+| `pair_categories` | Comma-separated category keys. When groups outnumber free chests, the sorter tries to reserve space for a close partner in the same category. Leave the value empty to disable reservations. |
+| `same_category` | Default score for groups in one category or subgroups of one parent with no explicit pair. Also the threshold for layout reuse. |
+| `other_category` | Default score for other pairs. Zero still permits sharing. |
+| `shared_chest` | Bonus for a chest already shared by different groups. Lower it to weaken this preference. |
+| `crowded` | Penalty for each distinct parent group beyond the first. Three groups cost 30 points. Bows and swords count as one weapons group. |
+| `already_there` | Bonus for contents already in the candidate chest. Half the required amount earns 5 out of 10 points. |
+| `stability` | Points for each stack transfer saved compared with a fresh plan. Zero disables layout reuse. |
+
+### Choosing neighbors
 
 ```ini
 [affinity]
-Tools = Jewelry 80, Armor 80, Weapons 20
+Metal = Ore 90, Currency 75
 ```
 
-Section `[balance]` has the general points.
+A pair works in both directions and replaces the default score. Subgroups
+work too. All else equal, metal scores 90 next to ore and 75 next to currency.
+With the defaults a reservation needs a score above 60 (`50 + 10`) and room
+for the entire partner. In a shared chest the weakest pair usually matters.
+For categories in `pair_categories` a strong pair helps if no other score
+falls below `same_category`.
 
-| Option | Default | Counts when |
-| --- | --- | --- |
-| `same_category` | 50 | the groups are of one category and `[affinity]` does not mention them |
-| `other_category` | 0 | the same, but the categories differ |
-| `shared_chest` | 30 | the chest is shared by several groups anyway |
-| `crowded` | 15 | taken away for every group the chest already holds. Not a limit |
-| `already_there` | 10 | the group already lies there |
-| `stability` | 50 | points for each stack transfer avoided by keeping the previous layout |
+Use integers for numeric `[balance]` settings and `[affinity]` scores.
+The parser clamps them to −1000 through 1000. Start with 0 to 100 for pairs.
+
+### Remembering assignments
+
+Saving requires `stability > 0` and either `assign = 1` or `rename_chests = 1`. Logging and snapshots may both be off.
 
 After a successful sort, the mod saves group assignments under
 `plugins/chest-sorter-layouts/`. On restart it matches deposit-enabled
@@ -155,8 +227,8 @@ file even in different worlds.
 
 A changed set of chests, a damaged file or different `chest-sorter.ini`
 contents trigger a fresh plan. Missing or duplicate positions limit reuse
-to memory. To reset everything, close the game and move the layout folder
-outside `plugins`. Protected names (`rename_my_names = 0`) disable reuse.
+to memory. To reset assignments, close the game and move only the `.layout` files
+outside `plugins`.
 
 With positive `stability`, the sorter also tries that layout with the current
 contents. If a shared chest fills up, it tries moving the smallest group that
@@ -172,7 +244,8 @@ A name is taken from the first place that has one:
 
 1. the column of your language in `chest-names.csv`,
 2. the texts of the game, in the language you play in,
-3. the column `en`.
+3. the `en` column,
+4. the INI key if no suitable display name is available.
 
 ```csv
 group,game text,en,uk

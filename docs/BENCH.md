@@ -36,7 +36,7 @@ Use data from the same game build. The snapshot records the base after the game
 sorts the opened chest and before the mod tidies the rest. It preserves slot
 positions, quantities, deposit flags and whether a stack has its own instance.
 The bench creates new entity IDs and does not reproduce equipment stats.
-It simulates transfers even with `move_items = 0`. A snapshot is not a save backup.
+Snapshots omit label ownership. Replay treats all labels as player labels when `rename_chests = 0`. A snapshot is not a save backup.
 
 ## Testing restarts
 

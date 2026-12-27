@@ -5,6 +5,19 @@ project follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- Sorting a magic chest now distributes items immediately. The old `move_items`
+  setting is ignored, including on upgrades. Ordinary chests and backpacks use
+  the game’s sort order.
+- Use `rename_chests` as the only naming switch. The new default (0)
+  protects player labels and tops up those chests by matching item ID.
+  The sorter remembers its own labels across restarts and updates them. Stacks
+  split to fill available space before distributing any surplus.
+- Set `rename_chests = 1` for automatic placement and labeling across all
+  eligible chests. Check older INI files before sorting. They shipped
+  with this setting enabled. The old `rename_my_names` key is ignored.
+
 ## [0.6.1] - 2026-12-27
 
 ### Changed
