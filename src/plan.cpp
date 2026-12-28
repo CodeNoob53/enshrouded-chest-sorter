@@ -195,11 +195,32 @@ bool exchange(std::vector<Chest>& chests, const std::vector<Move>& waiting, Pass
     return true;
 }
 
-// Only refine the displayed name. Category fallback in fit() is independent
-// of the label, and the names are based on the simulated final stacks.
-void distinguish(std::vector<Chest>& plan, const std::vector<Chest>& after, const Rules& rules, const ChestNames& names) {
+// Derive all short labels from the final stacks before expanding duplicates.
+// An earlier split can make even an untouched chest's category unique.
+void finalize_names(std::vector<Chest>& plan, const std::vector<Chest>& after, const Rules& rules, const ChestNames& names) {
     std::map<std::string, size_t> counts;
-    for (const auto& c : plan) ++counts[c.suggested_name];
+    for (size_t i = 0; i < plan.size(); ++i) {
+        auto& c = plan[i];
+        if (!c.assigned && !c.spare) continue;
+        c.suggested_name.clear();
+        const auto& stacks = after[i].stacks;
+        if (!c.assigned || stacks.empty()) continue;
+        if (c.only_item && !stacks.front().title.empty()) {
+            c.suggested_name = stacks.front().title;
+        } else {
+            std::vector<uint32_t> groups;
+            for (const auto& s : stacks) {
+                if (s.group == kNoGroup) {
+                    groups.clear();
+                    break;
+                }
+                const auto g = s.subgroup != kNoGroup && has(c.groups, s.subgroup) ? s.subgroup : s.group;
+                if (!has(groups, g)) groups.push_back(g);
+            }
+            c.suggested_name = name_for(groups, rules, names);
+        }
+        if (!c.suggested_name.empty()) ++counts[c.suggested_name];
+    }
     for (size_t i = 0; i < plan.size(); ++i) {
         auto& c = plan[i];
         if (!c.assigned || c.only_item || c.suggested_name.empty() || counts[c.suggested_name] < 2) continue;
@@ -630,7 +651,7 @@ void Layout::remember(const std::vector<Chest>& chests) {
 Plan plan_distribution(std::vector<Chest> chests) { return carry_out(chests); }
 
 static Plan fresh_plan(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names,
-                       const ChestOptions& options, const Balance& balance) {
+                       const ChestOptions& options, const Balance& balance, std::vector<Chest>& final_state) {
     constexpr int kAttempts = 12;
     const auto original = chests;
     auto candidate = original;
@@ -651,8 +672,12 @@ static Plan fresh_plan(std::vector<Chest>& chests, const Rules& rules, const Che
         if (again < least) {
             least = again;
             chests = candidate;
-            distinguish(chests, after, rules, names);
             best = std::move(plan);
+            if (!least) {
+                final_state = std::move(after);
+                break;
+            }
+            final_state = after;
         }
         // Try to go there at once.
         for (size_t i = 0; i < after.size(); ++i) after[i].stacks = original[i].stacks;
@@ -662,12 +687,12 @@ static Plan fresh_plan(std::vector<Chest>& chests, const Rules& rules, const Che
 }
 
 static Plan plan_roles(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names, const ChestOptions& options,
-               const Balance& balance, const Layout& previous) {
+                       const Balance& balance, const Layout& previous, std::vector<Chest>& final_state) {
     if (balance.stability <= 0 || previous.roles.empty())
-        return fresh_plan(chests, rules, names, options, balance);
+        return fresh_plan(chests, rules, names, options, balance, final_state);
 
     auto kept = chests;
-    auto best = fresh_plan(chests, rules, names, options, balance);
+    auto best = fresh_plan(chests, rules, names, options, balance, final_state);
     if (best.moves.empty()) return best;
 
     // Match by ID, never list order or name. Require explicit groups during
@@ -809,32 +834,27 @@ static Plan plan_roles(std::vector<Chest>& chests, const Rules& rules, const Che
         c.spare = c.groups.empty();
         c.assigned = !c.spare;
         if (c.only_item && (stacks.empty() || stacks.size() != c.slots)) return best;
-        c.suggested_name = name_for(c.groups, rules, names);
-        if (c.only_item && !stacks.front().title.empty()) c.suggested_name = stacks.front().title;
     }
-    distinguish(kept, after, rules, names);
+    final_state = std::move(after);
     chests = std::move(kept);
     return plan;
 }
 
 // Split whole groups only after normal deposits and overflow have had first
 // claim on space. Use the smallest spares first, leaving larger ones available.
-static Plan plan_automatic(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names,
-                           const ChestOptions& options, const Balance& balance, const Layout& previous) {
-    auto plan = plan_roles(chests, rules, names, options, balance, previous);
-    if (!plan.no_space.empty()) return plan;
+static void split_mixed(std::vector<Chest>& chests, std::vector<Chest>& after, Plan& plan,
+                        const Rules& rules, const Balance& balance) {
+    if (!plan.no_space.empty()) return;
     std::vector<size_t> empty;
     for (size_t i = 0; i < chests.size(); ++i) {
         const auto& c = chests[i];
         if (c.spare && c.accepts_deposits && c.slots && c.stacks.empty()) empty.push_back(i);
     }
-    if (empty.empty()) return plan;
+    if (empty.empty()) return;
     std::sort(empty.begin(), empty.end(), [&](size_t a, size_t b) {
         return std::tie(chests[a].slots, chests[a].id) < std::tie(chests[b].slots, chests[b].id);
     });
 
-    auto after = chests;
-    if (!plan.moves.empty()) carry_out(after);
     // A group spread across several chests, in transit or already merged
     // cannot be moved as a unit from one set of original inventory slots.
     std::map<uint32_t, size_t> home;
@@ -846,7 +866,6 @@ static Plan plan_automatic(std::vector<Chest>& chests, const Rules& rules, const
             if (owner != i || s.move != SIZE_MAX) owner = SIZE_MAX;
         }
     }
-    bool changed = false;
     for (const auto to : empty) {
         // Prefer two single-group chests, then separate less compatible groups.
         // Break ties by the number of stacks moved, independent of list order.
@@ -884,14 +903,18 @@ static Plan plan_automatic(std::vector<Chest>& chests, const Rules& rules, const
         std::erase_if(source.groups, [&](auto g) {
             return g >= rules.subgroups_end() || rules.parent(g) == group;
         });
-        source.suggested_name = name_for(source.groups, rules, names);
         dest.groups = {group};
         dest.assigned = true;
         dest.spare = false;
-        dest.suggested_name = names.display_name(group);
-        changed = true;
     }
-    if (changed) distinguish(chests, after, rules, names);
+}
+
+static Plan plan_automatic(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names,
+                           const ChestOptions& options, const Balance& balance, const Layout& previous) {
+    std::vector<Chest> after;
+    auto plan = plan_roles(chests, rules, names, options, balance, previous, after);
+    split_mixed(chests, after, plan, rules, balance);
+    finalize_names(chests, after, rules, names);
     return plan;
 }
 
