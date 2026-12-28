@@ -24,6 +24,7 @@ inline constexpr size_t kRarity = 0x17;
 inline constexpr size_t kNameTag = 0x48;  // GUID of the localized item name
 inline constexpr size_t kCategory = 0xCC;
 inline constexpr size_t kAmmunitionType = 0xCD;
+inline constexpr size_t kLevelRange = 0x678;  // ItemLevelRange: minLevel, maxLevel
 inline constexpr size_t kDebugName = 0x820;
 }  // namespace item_info
 

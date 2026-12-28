@@ -39,43 +39,44 @@ struct Entry {
     ItemStack stack;
     size_t family = 0;
     uint8_t rarity = 0;
+    uint32_t level = 0;
 };
 
 // Anchor each family at its first position in the normal order. Ranking
 // whole families first keeps the comparison transitive across unrelated items.
 void order_variants(std::vector<Entry>& entries, const InstanceQualities& qualities) {
     using Tag = std::array<uint8_t, 16>;
-    using Key = std::tuple<uint32_t, uint32_t, uint32_t, Tag, std::string_view, int>;
+    using Key = std::tuple<uint32_t, uint32_t, Tag, std::string_view>;
     std::map<Key, size_t> first;
     for (size_t i = 0; i < entries.size(); ++i) {
         auto& entry = entries[i];
         const auto& stack = entry.stack;
-        int level = -1;
+        // Only a fixed catalog level is meaningful without a live item roll.
+        uint32_t range[2];
+        std::memcpy(range, stack.info + item_info::kLevelRange, sizeof range);
+        if (range[0] == range[1]) entry.level = range[0];
         entry.rarity = stack.info[item_info::kRarity];
         if (stack.instance_id) {
             const auto it = qualities.find(stack.instance_id);
             if (it != qualities.end() && it->second.item_id == stack.item_id) {
-                level = it->second.level;
+                entry.level = it->second.level;
                 entry.rarity = it->second.rarity;
             }
         }
         Tag tag{};
         std::memcpy(tag.data(), stack.info + item_info::kNameTag, tag.size());
         // Crafted and looted versions can have different internal names.
-        const auto suffix = entry.name.find("_lvl");
-        std::string_view qualifier;
-        if (tag == Tag{}) qualifier = entry.name;
-        else if (suffix != std::string_view::npos) qualifier = entry.name.substr(suffix);
+        const auto fallback = tag == Tag{} ? entry.name : std::string_view{};
         entry.family = i;
-        if (tag != Tag{} || !qualifier.empty()) {
-            const Key key{entry.place.group, entry.kind, entry.tier, tag, qualifier, level};
+        if (tag != Tag{} || !fallback.empty()) {
+            const Key key{entry.place.group, entry.kind, tag, fallback};
             entry.family = first.try_emplace(key, i).first->second;
         }
     }
-    // Equal rarities retain the ID and amount ordering needed for merging.
+    // Ties retain the ID and amount ordering needed for merging.
     std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
         if (a.family != b.family) return a.family < b.family;
-        return a.rarity > b.rarity;
+        return std::tie(a.rarity, a.level) > std::tie(b.rarity, b.level);
     });
 }
 

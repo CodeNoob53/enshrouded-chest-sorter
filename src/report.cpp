@@ -101,7 +101,7 @@ std::string report_rarity(const std::vector<RawChest>& chests, const InstanceQua
             slots[s.item_id].push_back(i);
         }
         for (const auto& [item, indices] : slots) {
-            if (indices.size() < 2) continue;
+            if (indices.size() < 2 && qualities.contains(chest.cells[indices.front()].stack.instance_id)) continue;
             details << "\nChest #" << chest.id << " item " << item << " (slot:level/rarity)";
             for (const auto i : indices) {
                 const auto it = qualities.find(chest.cells[i].stack.instance_id);
@@ -111,7 +111,7 @@ std::string report_rarity(const std::vector<RawChest>& chests, const InstanceQua
             }
         }
     }
-    return "Instance quality before transfers: " + std::to_string(qualities.size()) + "/" +
+    return "Instance quality after sorting: " + std::to_string(qualities.size()) + "/" +
            std::to_string(instances) + details.str();
 }
 

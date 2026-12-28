@@ -151,7 +151,7 @@ void stop_moving(const std::string& reason, bool ukrainian) {
 
 // Lets the game carry out the plan and tells the player what has happened. Returns
 // true if everything lies where the plan wants it.
-bool move_items(void* ecs, const uint8_t* action, const std::vector<RawChest>& raw, const std::vector<Chest>& chests,
+bool move_items(void* ecs, const uint8_t* action, std::vector<RawChest>& raw, const std::vector<Chest>& chests,
                 const Plan& plan, const ChestNames& names, bool ukrainian) {
     const auto say = [&](const char* in_ukrainian, const char* in_english) {
         return std::string(ukrainian ? in_ukrainian : in_english);
@@ -160,7 +160,7 @@ bool move_items(void* ecs, const uint8_t* action, const std::vector<RawChest>& r
         log(say("Перенесення вимкнене, причина вище в журналі", "Moving is off, see the messages above"));
         return false;
     }
-    const auto result = distribute(g_game, g_transfer, ecs, action, raw, plan);
+    auto result = distribute(g_game, g_transfer, ecs, action, raw, plan);
     if (g_options.log_plan && (plan.moves.empty() || !result.moved.empty())) {
         log(report(chests, {result.moved, plan.no_space}, names, ukrainian, true));
     }
@@ -176,7 +176,19 @@ bool move_items(void* ecs, const uint8_t* action, const std::vector<RawChest>& r
         log(say("Перевірено: у ящиках усе, що має бути, нічого не зникло.",
                 "Checked: the chests hold what they should, nothing is missing."));
     }
-    return result.problem.empty() && !result.must_stop;
+    if (result.must_stop || !result.problem.empty()) return false;
+    auto& final_chests = result.moved.empty() ? raw : result.after;
+    const auto check = finish_order(g_game, ecs, action, final_chests, g_rules, *g_magic_sort);
+    if (!check.problem.empty()) {
+        stop_moving(check.problem, ukrainian);
+        return false;
+    }
+    if (g_options.log_plan) {
+        for (auto id : check.retried) log("Retried slot order for chest #" + std::to_string(id));
+        for (auto id : check.unresolved) log("WARNING: slot order still differs for chest #" + std::to_string(id));
+        log(report_rarity(final_chests, *g_magic_sort));
+    }
+    return true;
 }
 
 void rename_later(const BaseSnapshot& snapshot, const std::vector<Chest>& chests, bool ukrainian, bool moved) {
@@ -278,7 +290,6 @@ void distribute_items(void* ecs, const uint8_t* action) {
         stop_moving(problem, ukrainian);
         return;
     }
-    if (g_options.log_plan) log(report_rarity(snapshot.chests, qualities));
     auto chests = make_chests(snapshot.chests, g_rules, names, game_text);
     for (size_t i = 0; i < chests.size(); ++i) {
         const auto& raw = snapshot.chests[i];

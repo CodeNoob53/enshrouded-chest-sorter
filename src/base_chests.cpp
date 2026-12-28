@@ -331,7 +331,12 @@ InstanceQualities read_item_qualities(const GameApi& api, void* ecs, const uint8
             State state{};
             if (!reader.component(reader.entity(s.instance_id), param::kItemState, state) ||
                 state.item != s.item_id || state.inventory != cell.inventory || state.slot != cell.index ||
-                state.rarity > 4 || !state.level) continue;
+                state.rarity > 4) continue;
+            // A zero level is valid for items without a level range (e.g. water containers).
+            if (!state.level) {
+                uint32_t range[2]{};
+                if (!read(s.info, item_info::kLevelRange, range) || range[0] || range[1]) continue;
+            }
             result.emplace(s.instance_id, InstanceQuality{state.item, state.rarity, state.level});
         }
     }

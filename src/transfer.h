@@ -69,11 +69,20 @@ std::string find_missing(const std::vector<RawChest>& before, const std::vector<
 std::string tidy_chests(const GameApi& game, void* ecs, const uint8_t* action, std::vector<RawChest>& chests,
                         const Rules& rules, const InstanceQualities& qualities = {});
 
+// One bounded correction after all transfers, without another distribution.
+struct OrderCheck {
+    std::string problem;
+    std::vector<uint32_t> retried, unresolved;
+};
+OrderCheck finish_order(const GameApi& game, void* ecs, const uint8_t* action, std::vector<RawChest>& chests,
+                        const Rules& rules, const InstanceQualities& qualities);
+
 struct Distribution {
     std::string problem;      // empty if everything went as planned
     bool must_stop = false;   // the chests are not as expected, do not move anything more
     std::vector<Move> moved;
     std::vector<Move> left;   // not done
+    std::vector<RawChest> after;  // actual slots when transfers took place
 };
 
 // Really carries out the plan, checks every slot and sorts the chests that have

@@ -441,6 +441,30 @@ Distribution distribute(const GameApi& game, const TransferApi& api, void* ecs, 
     if (const auto problem = sort_chests(game, ecs, action, changed, chests); !problem.empty()) {
         result.problem += (result.problem.empty() ? "" : "; ") + problem;
         result.must_stop = true;
+    } else {
+        result.after = std::move(chests);
+    }
+    return result;
+}
+
+OrderCheck finish_order(const GameApi& game, void* ecs, const uint8_t* action, std::vector<RawChest>& chests,
+                        const Rules& rules, const InstanceQualities& qualities) {
+    const auto ordered = [&](const RawChest& chest) {
+        std::vector<ItemStack> stacks;
+        for (const auto& cell : chest.cells)
+            if (cell.stack.item_id) stacks.push_back(cell.stack);
+        return is_sorted_by_rules(stacks, rules, qualities);
+    };
+    OrderCheck result;
+    std::set<uint32_t> retry;
+    for (const auto& chest : chests)
+        if (chest.accepts_deposits && !ordered(chest)) retry.insert(chest.id);
+    if (retry.empty()) return result;
+    result.retried.assign(retry.begin(), retry.end());
+    result.problem = sort_chests(game, ecs, action, retry, chests);
+    if (result.problem.empty()) {
+        for (const auto& chest : chests)
+            if (retry.contains(chest.id) && !ordered(chest)) result.unresolved.push_back(chest.id);
     }
     return result;
 }
