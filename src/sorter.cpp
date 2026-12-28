@@ -37,47 +37,46 @@ struct Entry {
     uint32_t tier;
     std::string_view name;
     ItemStack stack;
+    size_t family = 0;
+    uint8_t rarity = 0;
 };
 
-// Start from the usual order. Only exchange positions belonging to the
-// same named item and tier. Move all stacks of an ID as one run so that
-// the game can still merge them, even if variants have different counts.
-void order_variants(std::span<const Entry> entries, ItemStack* out) {
-    using Run = std::span<const Entry>;
+// Anchor each family at its first position in the normal order. Ranking
+// whole families first keeps the comparison transitive across unrelated items.
+void order_variants(std::vector<Entry>& entries, const InstanceQualities& qualities) {
     using Tag = std::array<uint8_t, 16>;
-    using Key = std::tuple<uint32_t, uint32_t, uint32_t, Tag, std::string_view>;
-    std::map<Key, std::vector<size_t>> positions;
-    std::vector<Run> runs;
-    while (!entries.empty()) {
-        const auto& first = entries.front();
-        size_t count = 1;
-        while (count < entries.size() && entries[count].stack.item_id == first.stack.item_id) ++count;
+    using Key = std::tuple<uint32_t, uint32_t, uint32_t, Tag, std::string_view, int>;
+    std::map<Key, size_t> first;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        auto& entry = entries[i];
+        const auto& stack = entry.stack;
+        int level = -1;
+        entry.rarity = stack.info[item_info::kRarity];
+        if (stack.instance_id) {
+            const auto it = qualities.find(stack.instance_id);
+            if (it != qualities.end() && it->second.item_id == stack.item_id) {
+                level = it->second.level;
+                entry.rarity = it->second.rarity;
+            }
+        }
         Tag tag{};
-        std::memcpy(tag.data(), first.stack.info + item_info::kNameTag, tag.size());
+        std::memcpy(tag.data(), stack.info + item_info::kNameTag, tag.size());
         // Crafted and looted versions can have different internal names.
-        // Explicit level suffixes can differ even at the same tier.
-        const auto level = first.name.find("_lvl");
+        const auto suffix = entry.name.find("_lvl");
         std::string_view qualifier;
-        if (tag == Tag{}) qualifier = first.name;
-        else if (level != std::string_view::npos) qualifier = first.name.substr(level);
-        if (tag != Tag{} || !qualifier.empty())
-            positions[{first.place.group, first.kind, first.tier, tag, qualifier}].push_back(runs.size());
-        runs.push_back(entries.first(count));
-        entries = entries.subspan(count);
+        if (tag == Tag{}) qualifier = entry.name;
+        else if (suffix != std::string_view::npos) qualifier = entry.name.substr(suffix);
+        entry.family = i;
+        if (tag != Tag{} || !qualifier.empty()) {
+            const Key key{entry.place.group, entry.kind, entry.tier, tag, qualifier, level};
+            entry.family = first.try_emplace(key, i).first->second;
+        }
     }
-    const auto rarer = [](Run a, Run b) {
-        return a.front().stack.info[item_info::kRarity] > b.front().stack.info[item_info::kRarity];
-    };
-    std::vector<Run> variants;
-    for (const auto& [key, slots] : positions) {
-        if (slots.size() < 2) continue;
-        variants.clear();
-        for (const auto i : slots) variants.push_back(runs[i]);
-        std::stable_sort(variants.begin(), variants.end(), rarer);
-        for (size_t i = 0; i < slots.size(); ++i) runs[slots[i]] = variants[i];
-    }
-    for (const auto run : runs)
-        for (const auto& entry : run) *out++ = entry.stack;
+    // Equal rarities retain the ID and amount ordering needed for merging.
+    std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
+        if (a.family != b.family) return a.family < b.family;
+        return a.rarity > b.rarity;
+    });
 }
 
 }  // namespace
@@ -89,7 +88,8 @@ std::string_view debug_name(const uint8_t* info) {
     return {data, length};
 }
 
-void sort_by_rules(ItemStack* begin, ItemStack* end, const Rules& rules) {
+void sort_by_rules(ItemStack* begin, ItemStack* end, const Rules& rules,
+                   const InstanceQualities& qualities) {
     std::vector<Entry> entries;
     entries.reserve(static_cast<size_t>(end - begin));
     for (auto* it = begin; it != end; ++it) {
@@ -102,13 +102,15 @@ void sort_by_rules(ItemStack* begin, ItemStack* end, const Rules& rules) {
         return std::tie(a.place.group, a.kind, a.place.pattern, a.tier, a.name, a.stack.item_id, b.stack.amount) <
                std::tie(b.place.group, b.kind, b.place.pattern, b.tier, b.name, b.stack.item_id, a.stack.amount);
     });
-    order_variants(entries, begin);
+    order_variants(entries, qualities);
+    for (const auto& entry : entries) *begin++ = entry.stack;
 }
 
-bool is_sorted_by_rules(std::span<const ItemStack> stacks, const Rules& rules) {
+bool is_sorted_by_rules(std::span<const ItemStack> stacks, const Rules& rules,
+                        const InstanceQualities& qualities) {
     if (std::any_of(stacks.begin(), stacks.end(), [](const ItemStack& s) { return !s.info; })) return true;
     std::vector<ItemStack> sorted(stacks.begin(), stacks.end());
-    sort_by_rules(sorted.data(), sorted.data() + sorted.size(), rules);
+    sort_by_rules(sorted.data(), sorted.data() + sorted.size(), rules, qualities);
     return std::equal(stacks.begin(), stacks.end(), sorted.begin(), [](const ItemStack& a, const ItemStack& b) {
         return a.item_id == b.item_id && a.instance_id == b.instance_id && a.amount == b.amount;
     });

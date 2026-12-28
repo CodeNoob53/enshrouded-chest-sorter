@@ -21,6 +21,7 @@ constexpr size_t kPlayerString = 0x130;
 constexpr size_t kInventory = 0x148;
 constexpr size_t kDynamicStock = 0x150;
 constexpr size_t kInventorySetup = 0x160;
+constexpr size_t kItemState = 0x168;
 }  // namespace param
 
 constexpr size_t kInputTargetInventory = 0x74;
@@ -306,6 +307,35 @@ std::string find_game_api(uint8_t* module, GameApi& api) {
     if (calls.size() != 1) return missing + " sortInventory calls (" + std::to_string(calls.size()) + ")";
     api.sort_inventory_call = calls.front();
     return missing;
+}
+
+InstanceQualities read_item_qualities(const GameApi& api, void* ecs, const uint8_t* action,
+                                       const std::vector<RawChest>& chests) {
+    // keen::ecs::ItemState. Only retain values, never pointers into the world.
+    struct State {
+        uint32_t inventory;
+        uint8_t slot, padding[3];
+        uint32_t item;
+        uint16_t damage, mask;
+        uint8_t rarity, level;
+        uint16_t reserved;
+    };
+    static_assert(sizeof(State) == 0x14 && offsetof(State, rarity) == 0x10);
+    const Reader reader(api, ecs, action);
+    InstanceQualities result;
+    for (const auto& chest : chests) {
+        if (!chest.accepts_deposits) continue;
+        for (const auto& cell : chest.cells) {
+            const auto& s = cell.stack;
+            if (!s.instance_id) continue;
+            State state{};
+            if (!reader.component(reader.entity(s.instance_id), param::kItemState, state) ||
+                state.item != s.item_id || state.inventory != cell.inventory || state.slot != cell.index ||
+                state.rarity > 4 || !state.level) continue;
+            result.emplace(s.instance_id, InstanceQuality{state.item, state.rarity, state.level});
+        }
+    }
+    return result;
 }
 
 BaseSnapshot read_base(const GameApi& api, void* ecs, const uint8_t* action) {

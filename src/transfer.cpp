@@ -446,7 +446,7 @@ Distribution distribute(const GameApi& game, const TransferApi& api, void* ecs, 
 }
 
 std::string tidy_chests(const GameApi& game, void* ecs, const uint8_t* action, std::vector<RawChest>& chests,
-                        const Rules& rules) {
+                        const Rules& rules, const InstanceQualities& qualities) {
     std::set<uint32_t> untidy;
     for (const auto& chest : chests) {
         std::set<uint32_t> parts;  // items with a stack that is not full
@@ -463,7 +463,7 @@ std::string tidy_chests(const GameApi& game, void* ecs, const uint8_t* action, s
             if ( stack.instance_id || stack.amount >= max_stack(stack.info)) continue;
             if (!parts.insert(stack.item_id).second) untidy.insert(chest.id);
         }
-        if (rules.size() != 0 && !is_sorted_by_rules(stacks, rules)) untidy.insert(chest.id);
+        if (rules.size() != 0 && !is_sorted_by_rules(stacks, rules, qualities)) untidy.insert(chest.id);
     }
     return untidy.empty() ? std::string() : sort_chests(game, ecs, action, untidy, chests);
 }

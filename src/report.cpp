@@ -88,6 +88,33 @@ std::string by_source(const std::vector<Chest>& chests, const std::vector<const 
 
 }  // namespace
 
+std::string report_rarity(const std::vector<RawChest>& chests, const InstanceQualities& qualities) {
+    std::ostringstream details;
+    size_t instances = 0;
+    for (const auto& chest : chests) {
+        if (!chest.accepts_deposits) continue;
+        std::map<uint32_t, std::vector<size_t>> slots;
+        for (size_t i = 0; i < chest.cells.size(); ++i) {
+            const auto& s = chest.cells[i].stack;
+            if (!s.instance_id) continue;
+            ++instances;
+            slots[s.item_id].push_back(i);
+        }
+        for (const auto& [item, indices] : slots) {
+            if (indices.size() < 2) continue;
+            details << "\nChest #" << chest.id << " item " << item << " (slot:level/rarity)";
+            for (const auto i : indices) {
+                const auto it = qualities.find(chest.cells[i].stack.instance_id);
+                details << ' ' << i + 1 << ':';
+                if (it == qualities.end()) details << '?';
+                else details << int(it->second.level) << '/' << int(it->second.rarity);
+            }
+        }
+    }
+    return "Instance quality before transfers: " + std::to_string(qualities.size()) + "/" +
+           std::to_string(instances) + details.str();
+}
+
 std::string bench_snapshot(const std::vector<RawChest>& chests) {
     std::ostringstream out;
     out << "chest-sorter-v1 " << chests.size() << '\n';

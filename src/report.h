@@ -10,6 +10,9 @@
 
 // What the player reads in chest-sorter.log, in Ukrainian or in English.
 
+// Actual order after tidying, before transfers between chests.
+std::string report_rarity(const std::vector<RawChest>& chests, const InstanceQualities& qualities);
+
 // Input for sorter_bench before the mod moves stacks.
 std::string bench_snapshot(const std::vector<RawChest>& chests);
 

@@ -32,9 +32,10 @@ namespace fs = std::filesystem;
 // Recursive: sorting a chest from inside of distribute comes back to sort_replacement.
 std::recursive_mutex g_mutex;
 // Only the follow-up sorts of confirmed magic chests use the grouping rules.
-thread_local bool g_magic_sort = false;
+thread_local const InstanceQualities* g_magic_sort = nullptr;
 struct MagicSortScope {
-    bool previous = std::exchange(g_magic_sort, true);
+    const InstanceQualities* previous;
+    explicit MagicSortScope(const InstanceQualities& values) : previous(std::exchange(g_magic_sort, &values)) {}
     ~MagicSortScope() { g_magic_sort = previous; }
 };
 fs::path g_directory;
@@ -114,7 +115,7 @@ void sort_replacement(ItemStack* begin, ItemStack* end, bool) noexcept {
                     : "First sort: item names are readable");
         }
         if (g_rules.size() != 0) {
-            sort_by_rules(begin, end, g_rules);
+            sort_by_rules(begin, end, g_rules, *g_magic_sort);
             return;
         }
     } catch (const std::exception&) {
@@ -258,11 +259,13 @@ void distribute_items(void* ecs, const uint8_t* action) {
         if (!file) log("Cannot write chest-sorter.snapshot");
     }
     if (!g_can_transfer || g_rules.size() == 0) return;
-    const MagicSortScope magic_sort;
-    if (const auto problem = tidy_chests(g_game, ecs, action, snapshot.chests, g_rules); !problem.empty()) {
+    const auto qualities = read_item_qualities(g_game, ecs, action, snapshot.chests);
+    const MagicSortScope magic_sort(qualities);
+    if (const auto problem = tidy_chests(g_game, ecs, action, snapshot.chests, g_rules, qualities); !problem.empty()) {
         stop_moving(problem, ukrainian);
         return;
     }
+    if (g_options.log_plan) log(report_rarity(snapshot.chests, qualities));
     auto chests = make_chests(snapshot.chests, g_rules, names, game_text);
     for (size_t i = 0; i < chests.size(); ++i) {
         const auto& raw = snapshot.chests[i];

@@ -67,7 +67,7 @@ std::string find_missing(const std::vector<RawChest>& before, const std::vector<
 // chests is read again. Returns an empty string, or what went wrong: then do not
 // move anything more.
 std::string tidy_chests(const GameApi& game, void* ecs, const uint8_t* action, std::vector<RawChest>& chests,
-                        const Rules& rules);
+                        const Rules& rules, const InstanceQualities& qualities = {});
 
 struct Distribution {
     std::string problem;      // empty if everything went as planned
