@@ -3,6 +3,7 @@
 //   sorter_tests <chest-sorter.ini> <enshrouded.exe>     also hooks the real routine
 //   sorter_tests <chest-sorter.ini> <enshrouded.exe> <texts> <language>
 //                                                        also prints all chest names
+//   sorter_tests <chest-sorter.ini> --catalog <csv>      TSV with all three mod levels
 //   sorter_tests <chest-sorter.ini> --classify <csv>     prints the group of every item
 #include <windows.h>
 
@@ -123,7 +124,12 @@ void test_default_config(const Rules& rules) {
     CHECK(group("Food_T1_Goat_Bait", 13) == "Animal husbandry");
     CHECK(group("Material_T1_Goat_Feeding", 13) == "Animal husbandry");
     CHECK(group("Animal_Farm_Feeder_Goat", 6) == "Animal husbandry");
-    CHECK(group("Material_T2_Moth_FishingBait", 8) == "Fishing bait");
+    CHECK(group("Material_T2_Moth_FishingBait", 8) == "Animal husbandry");
+    CHECK(group("Material_T1_Fire_Fly_FishingBait", kMaterials) == "Animal husbandry");
+    CHECK(group("Animal_Pet_Feeder_Cat", 6) == "Animal husbandry");
+    CHECK(group("Animal_Pet_Housing_Sleeping_Bed_Cat", 6) == "Animal husbandry");
+    CHECK(group("Prop_Decoration_T0_Bowl_Wooden", 6) == "Furniture");
+    CHECK(group("Prop_Decoration_TX_Pillow_Animal_01_TwitchDrop", 6) == "Furniture");
     CHECK(group("Material_T1_Token_WeaponUpgrade_Rune01", kMaterials) == "Runes");
     CHECK(group("Material_T3_Fognest_Ressource", kMaterials) == "Essences");
     CHECK(group("Material_T1_Resin", kMaterials) == "Crafting materials");
@@ -137,6 +143,10 @@ void test_default_config(const Rules& rules) {
     CHECK(group("Material_T1_KryptCrystal", kMaterials) == "Essences");
     CHECK(group("Material_T7_Vorgoth_Blood", kMaterials) == "Essences");
     CHECK(group("Material_T6_PaperReed", kMaterials) == "Cloth");
+    CHECK(group("ColorPalette_T1_ColorPalette_01", 16) == "Dyes");
+    CHECK(group("Prop_Component_T2_Sawblades", kMaterials) == "Workshops");
+    CHECK(group("Prop_NPC_barber_hairstyle_dummy_wigHead_00_empty", 6) == "Furniture");
+    CHECK(group("Base_Door_Secret_Ancient", 6) == "Furniture");
     CHECK(group("Material_T5_SlurpBroth", kMaterials) == "Cooking");
     CHECK(group("NpcSummoner_Intro", 6) == "Tools");
     CHECK(group("Tool_Camera", 3) == "Tools");
@@ -620,8 +630,22 @@ void test_subgroups(const Rules& rules, const std::string& csv) {
     CHECK(kind("Weapon_T5_1H_SwordEpic_01", kWeapons) == "Swords");
     CHECK(kind("Weapon_T5_2H_GreatSword_01", kWeapons) == "Great swords");
     CHECK(kind("Weapon_T5_2H_GreatAxeEpic_01", kWeapons) == "Great axes");
+    CHECK(kind("Prop_Component_T2_Sawblades", kMaterials) == "Station parts");
+    CHECK(kind("Prop_Component_Athanor", 6) == "Station parts");
+    CHECK(kind("Prop_Production_T2_Table_Saw", 6) == "Production stations");
+    CHECK(kind("Prop_NPC_Loom", 6) == "Production stations");
+    CHECK(kind("Craftingstation_Farmer_Kitchen", 6) == "Crafting stations");
+    CHECK(kind("Base_Door_Secret_Ancient", 6) == "Secret doors");
+    CHECK(kind("T1_Seedling_Greenhillzone_Tree_01", 6) == "Tree seedlings");
+    CHECK(kind("Material_T5_SlurpBroth", kMaterials) == "Ectoplasm");
     CHECK(kind("Material_T2_Piglet_Feeding_CozyWinter_DLC", 13) == "Animal food");
     CHECK(kind("Food_T1_Bunny_Bait", 13) == "Animal bait");
+    CHECK(kind("Material_T6_01COMMON_FishingBait_improved", 8) == "Fishing bait");
+    CHECK(kind("Animal_Pet_Feeder_Cat", 6) == "Feeders");
+    CHECK(kind("Animal_Farm_Feeder_Yak", 6) == "Feeders");
+    CHECK(kind("Animal_Pet_Housing_Sleeping_Bed_Dog", 6) == "Animal beds");
+    CHECK(kind("Animal_Farm_Housing_Sleeping_Bed", 6) == "Animal beds");
+    CHECK(kind("Animal_Pet_Cat_01_Black", 6) == "Animals");
     CHECK(kind("Consumable_Toy_Grenade_Snowball_T5", kWeapons) == "(unmatched)");
     CHECK(kind("Consumable_Toy_Fireworks_01_Red_Mortar_T4", 6) == "Fireworks");
     CHECK(kind("Prop_Decoration_T2_StoneTotem_01A", 6) == "Statues");
@@ -633,6 +657,9 @@ void test_subgroups(const Rules& rules, const std::string& csv) {
     CHECK(kind("Consumable_Potion_Antidote_Poison_T2", kConsumables) == "Antidotes");
     CHECK(kind("Ammo_T3_Spell_Acid_Cone_lvl17", 8) == "Poison spells");
     CHECK(kind("Ammo_T1_Spell_Root_lvl5", 8) == "Poison spells");
+    CHECK(kind("Prop_Decoration_Comfort_T2_Illumination_Floor_HollowHalls_Standing_Torch", 6) == "Lighting");
+    CHECK(kind("Prop_Decoration_Comfort_T1_Floor_Fur", 6) == "Rugs and cushions");
+    CHECK(kind("Ammo_T6_Spell_MagicShield_lvl38", 8) == "Support spells");
     CHECK(kind("Ammo_T6_Spell_Ice_Totem_lvl38", 8) == "Ice spells");
     CHECK(kind("Material_T1_Twigs", kMaterials) == "Twigs");
     CHECK(kind("Material_T1_Charcoal", kMaterials) == "Coal");
@@ -708,6 +735,31 @@ void test_subgroups(const Rules& rules, const std::string& csv) {
         std::printf("divided: %s\n", arsenal[c].suggested_name.c_str());
     }
     CHECK(places.size() == 8);
+
+    CHECK(rules.group_name(rules.category(rules.place("Prop_Component_Athanor", 6).group)) == "Construction");
+    CHECK(rules.group_name(rules.category(rules.place("ColorPalette_T1_ColorPalette_01", 16).group)) == "Resources");
+
+    // Classify by use, including the Farmer's buildable pet equipment.
+    {
+        std::vector<Chest> boxes{{1, "", {}, {}, true, 24, {}}, {2, "", {}, {}, true, 24, {}}};
+        const auto care = rules.place("Animal_Pet_Feeder_Cat", 6).group;
+        CHECK(rules.group_name(rules.category(care)) == "Animal care");
+        CHECK(rules.category(care) != rules.category(rules.place("Food_T3_dish_meat_ChickenSoup", 7).group));
+        uint32_t item = 0;
+        struct Sample { const char* name; uint8_t type; };
+        for (const auto& [name, type] : std::vector<Sample>{
+                 {"Animal_Pet_Feeder_Cat", 6}, {"Animal_Pet_Housing_Sleeping_Bed_Cat", 6},
+                 {"Food_T1_Goat_Bait", 13}, {"Material_T1_Goat_Feeding", 13},
+                 {"Material_T1_Fire_Fly_FishingBait", 9}, {"Food_T3_dish_meat_ChickenSoup", 7}}) {
+            const auto g = rules.place(name, type).group;
+            ++item;
+            boxes[0].stacks.push_back({item, item, 1, 1, g, name, rules.subgroup(name, type, g), rules.category(g)});
+        }
+        const auto care_plan = plan_base(boxes, rules, names);
+        CHECK(care_plan.no_space.empty() && care_plan.moves.size() == 1);
+        CHECK(boxes[0].suggested_name == names.display_name(care));
+        if (!care_plan.moves.empty()) CHECK(care_plan.moves.front().stack.item_id == item);
+    }
 
     // An item that fills a whole chest gets it, the rest stays with the group.
     const auto husbandry = rules.place("Food_T1_Goat_Bait", 13).group;
@@ -1915,7 +1967,7 @@ void test_real_game(const char* path, const Rules& rules, const std::string& csv
 }
 
 // CSV from tools/dump_items.py: item_id,category,name
-void classify(const Rules& rules, const char* path) {
+void classify(const Rules& rules, const char* path, bool catalog) {
     std::ifstream file(path);
     std::string line;
     std::getline(file, line);
@@ -1923,7 +1975,14 @@ void classify(const Rules& rules, const char* path) {
         const auto a = line.find(','), b = line.find(',', a + 1);
         if (b == line.npos) continue;
         const auto name = line.substr(b + 1);
-        const auto place = rules.place(name, static_cast<uint8_t>(std::stoi(line.substr(a + 1))));
+        const auto type = static_cast<uint8_t>(std::stoi(line.substr(a + 1)));
+        const auto place = rules.place(name, type);
+        if (catalog) {
+            const auto label = [&](uint32_t id) { return id == kNoGroup ? std::string{} : std::string(rules.group_name(id)); };
+            std::printf("%s\t%s\t%s\t%s\n", name.c_str(), label(rules.category(place.group)).c_str(),
+                        label(place.group).c_str(), label(rules.subgroup(name, type, place.group)).c_str());
+            continue;
+        }
         std::printf("%s\t%s\n", std::string(rules.group_name(place.group)).c_str(), name.c_str());
     }
 }
@@ -1935,8 +1994,8 @@ int main(int argc, char** argv) {
     const auto ini = read_file(argv[1]);
     const auto rules = Rules::parse(ini);
     const auto csv = read_file((std::filesystem::path(argv[1]).parent_path() / "chest-names.csv").string().c_str());
-    if (argc == 4 && std::string(argv[2]) == "--classify") {
-        classify(rules, argv[3]);
+    if (argc == 4 && (std::string(argv[2]) == "--classify" || std::string(argv[2]) == "--catalog")) {
+        classify(rules, argv[3], std::string(argv[2]) == "--catalog");
         return 0;
     }
     RawChest saved;
