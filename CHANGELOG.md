@@ -7,6 +7,8 @@ project follows [Semantic Versioning](https://semver.org).
 
 ### Fixed
 
+- Return overflow stacks from shared chests when space opens in a dedicated
+  chest, even if the saved layout accepts the group in both places.
 - Use the final distribution to resolve duplicate chest names. A chest
   regains its short name in the same sort that makes the name unique.
 

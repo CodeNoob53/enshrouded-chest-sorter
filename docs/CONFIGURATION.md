@@ -264,6 +264,12 @@ A trial must fit everything and save moves. A trial with no transfers wins
 immediately. Otherwise, saved moves times `stability` must reach
 `same_category`. Set `stability = 0` to always plan from scratch.
 
+When space opens in a dedicated chest, the sorter brings back matching
+stacks from mixed chests. For example, if the jewelry chest has two free
+slots and four rings are stored with weapons, two rings move back. The
+others stay with the weapons until more room opens up. Protected chests
+never give up items.
+
 ### When the sorter uses a spare chest
 
 After top-ups and overflow, the sorter can move one whole group from a
