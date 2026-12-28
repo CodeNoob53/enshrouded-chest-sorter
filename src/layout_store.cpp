@@ -23,10 +23,14 @@ struct Base {
     std::string header;
     fs::path path;
 
-    Base(const fs::path& directory, const std::vector<RawChest>& raw, uint64_t settings, bool seed = false) {
+    Base(const fs::path& directory, const std::vector<RawChest>& raw, uint64_t settings, bool seed = false,
+         bool skip_empty = false) {
         if (directory.empty()) return;
         for (const auto& c : raw) {
             if (!c.accepts_deposits || c.cells.empty()) continue;
+            if (skip_empty && c.name.empty() && c.name_problem.empty() &&
+                std::none_of(c.cells.begin(), c.cells.end(), [](const auto& cell) { return cell.stack.item_id; }))
+                continue;
             std::ostringstream identity;
             if (seed) {
                 std::set<uint32_t> items;
@@ -69,9 +73,21 @@ Layout LayoutStore::restore(const std::vector<RawChest>& raw, const Rules& rules
     Base base(directory_, raw, settings_);
     if (base.path.empty()) return {};
     std::error_code ec;
-    if (!fs::exists(base.path, ec) && !ec && fs::exists(directory_ / "import.layout", ec)) {
-        base = Base(directory_, raw, settings_, true);
-        if (base.path.empty()) return {};
+    Layout result;
+    if (!fs::exists(base.path, ec) && !ec) {
+        // Adding empty chests changes the position key. Reuse the layout
+        // only if the remaining base matches a complete saved file.
+        Base occupied(directory_, raw, settings_, false, true);
+        if (!occupied.path.empty() && occupied.boxes.size() < base.boxes.size() && fs::exists(occupied.path, ec)) {
+            for (const auto& [pos, c] : base.boxes) {
+                if (!occupied.boxes.contains(pos))
+                    result.roles.emplace(c->id, Layout::Role{static_cast<uint32_t>(c->cells.size()), 0, {}});
+            }
+            base = std::move(occupied);
+        } else if (fs::exists(directory_ / "import.layout", ec)) {
+            base = Base(directory_, raw, settings_, true);
+            if (base.path.empty()) return {};
+        }
     }
     const auto text = read_layout(base.path);
     if (!text.starts_with(base.header)) return {};
@@ -79,7 +95,6 @@ Layout LayoutStore::restore(const std::vector<RawChest>& raw, const Rules& rules
     if (end == text.npos || end < base.header.size() ||
         text.substr(end + 1) != std::to_string(fingerprint(std::string_view(text).substr(0, end)))) return {};
     std::istringstream input(text.substr(base.header.size(), end - base.header.size()));
-    Layout result;
     for (const auto& [pos, c] : base.boxes) {
         Layout::Role role{static_cast<uint32_t>(c->cells.size()), 0, {}};
         size_t count;

@@ -661,7 +661,7 @@ static Plan fresh_plan(std::vector<Chest>& chests, const Rules& rules, const Che
     return best;
 }
 
-static Plan plan_automatic(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names, const ChestOptions& options,
+static Plan plan_roles(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names, const ChestOptions& options,
                const Balance& balance, const Layout& previous) {
     if (balance.stability <= 0 || previous.roles.empty())
         return fresh_plan(chests, rules, names, options, balance);
@@ -814,6 +814,84 @@ static Plan plan_automatic(std::vector<Chest>& chests, const Rules& rules, const
     }
     distinguish(kept, after, rules, names);
     chests = std::move(kept);
+    return plan;
+}
+
+// Split whole groups only after normal deposits and overflow have had first
+// claim on space. Use the smallest spares first, leaving larger ones available.
+static Plan plan_automatic(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names,
+                           const ChestOptions& options, const Balance& balance, const Layout& previous) {
+    auto plan = plan_roles(chests, rules, names, options, balance, previous);
+    if (!plan.no_space.empty()) return plan;
+    std::vector<size_t> empty;
+    for (size_t i = 0; i < chests.size(); ++i) {
+        const auto& c = chests[i];
+        if (c.spare && c.accepts_deposits && c.slots && c.stacks.empty()) empty.push_back(i);
+    }
+    if (empty.empty()) return plan;
+    std::sort(empty.begin(), empty.end(), [&](size_t a, size_t b) {
+        return std::tie(chests[a].slots, chests[a].id) < std::tie(chests[b].slots, chests[b].id);
+    });
+
+    auto after = chests;
+    if (!plan.moves.empty()) carry_out(after);
+    // A group spread across several chests, in transit or already merged
+    // cannot be moved as a unit from one set of original inventory slots.
+    std::map<uint32_t, size_t> home;
+    for (const auto& m : plan.moves) home[m.stack.group] = SIZE_MAX;
+    for (size_t i = 0; i < after.size(); ++i) {
+        if (!after[i].accepts_deposits) continue;
+        for (const auto& s : after[i].stacks) {
+            auto& owner = home.try_emplace(s.group, i).first->second;
+            if (owner != i || s.move != SIZE_MAX) owner = SIZE_MAX;
+        }
+    }
+    bool changed = false;
+    for (const auto to : empty) {
+        // Prefer two single-group chests, then separate less compatible groups.
+        // Break ties by the number of stacks moved, independent of list order.
+        using Rank = std::tuple<bool, int, size_t, uint32_t, uint32_t, size_t>;
+        std::optional<Rank> choice;
+        for (size_t from = 0; from < chests.size(); ++from) {
+            const auto& c = chests[from];
+            if (!c.takes_part() || c.only_item || c.groups.size() < 2) continue;
+            std::map<uint32_t, size_t> counts;
+            for (const auto& s : after[from].stacks) ++counts[s.group];
+            // Do not strip a category fallback if any resident relies on it.
+            if (counts.size() < 2 || counts.contains(kNoGroup) ||
+                std::any_of(after[from].stacks.begin(), after[from].stacks.end(),
+                            [&](const auto& s) { return fit(c, s) >= kCategory; })) continue;
+            for (const auto& [group, count] : counts) {
+                if (count > chests[to].slots || home.at(group) != from) continue;
+                int affinity = INT_MIN;
+                for (const auto& [other, amount] : counts)
+                    if (other != group) affinity = std::max(affinity, balance.affinity(group, other, rules));
+                Rank rank{counts.size() != 2, affinity, count, group, c.id, from};
+                if (!choice || rank < *choice) choice = rank;
+            }
+        }
+        if (!choice) continue;
+        const auto [mixed, affinity, count, group, id, from] = *choice;
+        auto& source = chests[from];
+        auto& dest = chests[to];
+        auto& stacks = after[from].stacks;
+        for (const auto& stack : stacks) {
+            if (stack.group != group) continue;
+            plan.moves.push_back({from, to, stack});
+            after[to].stacks.push_back(stack);
+        }
+        std::erase_if(stacks, [&](const auto& s) { return s.group == group; });
+        std::erase_if(source.groups, [&](auto g) {
+            return g >= rules.subgroups_end() || rules.parent(g) == group;
+        });
+        source.suggested_name = name_for(source.groups, rules, names);
+        dest.groups = {group};
+        dest.assigned = true;
+        dest.spare = false;
+        dest.suggested_name = names.display_name(group);
+        changed = true;
+    }
+    if (changed) distinguish(chests, after, rules, names);
     return plan;
 }
 
