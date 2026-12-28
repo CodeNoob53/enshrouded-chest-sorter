@@ -94,3 +94,11 @@ After every press the bench compares all items with the start. If one is lost
 or doubled, it prints `BROKEN` and fails.
 
 It does not show what only the running game can: saving, the screen, multiplayer.
+
+## Compare item classifications
+
+Run `sorter_tests config/chest-sorter.ini --catalog items.csv` with a local
+item export (header followed by ID, numeric game category and internal name).
+Each tab-separated output row contains the internal name, category, group
+and subgroup. Empty fields mean that level has no match. Run the same export
+against both INI files to check for unintended changes in rule priority.

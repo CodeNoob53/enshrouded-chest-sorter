@@ -17,6 +17,12 @@ project follows [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- Group workstations with their components, keep dyes with resources and
+  put secret doors with furniture. Add more precise labels for tools,
+  spells, seedlings, cooking ingredients and furnishings.
+- Separate animal husbandry from food and supplies. Keep fishing bait,
+  taming bait, feed, pet bowls and animal beds with animals. When upgrading
+  a custom INI, update the groups, subgroups, categories and affinities.
 - Sorting a magic chest now distributes items immediately. The old `move_items`
   setting is ignored, including on upgrades. Ordinary chests and backpacks use
   the game’s sort order.

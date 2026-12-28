@@ -159,6 +159,21 @@ When chests are scarce, the sorter favors groups in the same category.
 Here `Supplies` defines a category for the mod. A pattern such as `@Weapons`
 in `[groups]` reads a category from the game.
 
+`Animal husbandry` includes animals, feed, taming bait and fishing bait.
+As in the Farmer’s crafting menu, animal feeders, pet bowls and animal beds
+belong with animal care. Ordinary dishes and decorative pillows stay in
+`Furniture`. Fishing bait has its own subgroup. When space allows, the
+sorter keeps animal care separate from food and other supplies.
+
+We checked the default groups against player, specialist and workstation
+crafting menus, including recipes that use each material. Saw blades go
+with other station parts in `Workshops` because they are used to assemble
+the table saw. Colour palettes go in `Dyes` under `Resources`, and secret
+doors go with `Furniture`.
+
+At sort time the mod reads the INI rules. The first match wins. Keep
+`Workshops` above the `@Materials` catch-all so it can claim saw blades.
+
 ## How a chest gets its name
 
 These rules apply to chests the sorter labels automatically.

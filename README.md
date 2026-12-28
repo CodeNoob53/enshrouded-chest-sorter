@@ -50,6 +50,17 @@ different name to protect it.
 The sorter tries to preserve your layout across restarts. To exclude a chest
 from distribution in either mode, disable its Quick Stack Station deposits.
 
+### How we chose groups and subgroups
+
+We compared the crafting menus for players, specialists and workstations,
+then checked what each material is used to make. That’s why saw blades go
+with station parts and a cat bowl goes with animal husbandry.
+
+Groups determine which items share a chest. Subgroups keep similar items
+together inside it. For example, animal feed and fishing bait each get
+their own section. If fishing bait fills a whole chest, the sorter names
+the chest after that subgroup.
+
 ## Installation
 
 1. Close the game and [back up your saves](#where-are-my-saves).
