@@ -141,6 +141,10 @@ Subgroup rules run within the selected parent group. Their order controls
 the order inside that group. For example, move the `Logs` line above `Twigs`
 to put logs before twigs within `Wood`.
 
+Within a subgroup, variants with the same in-game name and level appear
+in descending order of rarity. Different names and levels keep their usual
+positions. This only changes the order inside magic chests.
+
 When a subgroup fills a typical chest, it can get its own chest and name,
 such as “Maces”. The sorter uses the middle capacity in a sorted list of
 eligible chests. Weapons spread over several chests might be labeled

@@ -14,6 +14,8 @@ project follows [Semantic Versioning](https://semver.org).
 
 ### Added
 
+- Sort variants with the same name and level by descending rarity inside
+  magic chests. Keep unrelated items in their usual order.
 - Split mixed chests into available empty chests after top-ups and overflow.
   Reuse an existing layout when adding empty, unnamed chests to a matching base.
 

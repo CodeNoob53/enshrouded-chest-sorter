@@ -69,7 +69,10 @@ the field, then a 32-bit length. It holds names like `Material_T4_Iron_Bar`.
    original is replaced completely, so no trampoline is needed.
 4. The first sort uses the game order. Only follow-up calls for confirmed
    magic chests group stacks by group, subgroup, pattern, tier, name, id and amount.
-   Stacks of one item always stay adjacent because the game merges neighbours.
+   Variants within a group and subgroup exchange positions by descending
+   ItemInfo rarity when the name GUID, tier and explicit level suffix match.
+   Missing GUIDs fall back to exact internal names. The sorter moves each
+   item ID as a block because the game merges adjacent stacks.
 
 If the rules are missing or sorting fails, the game's own order is used.
 
