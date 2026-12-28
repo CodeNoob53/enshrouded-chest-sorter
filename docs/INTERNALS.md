@@ -69,10 +69,19 @@ the field, then a 32-bit length. It holds names like `Material_T4_Iron_Bar`.
    original is replaced completely, so no trampoline is needed.
 4. The first sort uses the game order. Only follow-up calls for confirmed
    magic chests group stacks by group, subgroup, pattern, tier, name, id and amount.
-   Variants within a group and subgroup exchange positions by descending
-   ItemInfo rarity when the name GUID, tier and explicit level suffix match.
-   Missing GUIDs fall back to exact internal names. The sorter moves each
-   item ID as a block because the game merges adjacent stacks.
+   Variants with the same group, subgroup, name GUID, tier, explicit level
+   suffix and instance level form a block at the first variant's position.
+   Within the block, rarity decreases. Equal rarities retain the previous
+   order, keeping mergeable stacks adjacent. Missing GUIDs use internal names.
+
+The sorter copies the UI rarity and level from the 20-byte
+`keen::ecs::ItemState` component of each item entity (offsets `0x10` and
+`0x11`). It verifies the inventory, slot, item ID, rarity range and nonzero
+level. The same per-sort lookup is used to detect unsorted chests and to
+order stacks after transfers. Unavailable values fall back to `ItemInfo`
+rarity and stay separate from known levels. With `log_plan`, duplicate
+item IDs show their slot, level and rarity (0–4) after tidying, before
+transfers. A question mark means the instance values were unavailable.
 
 If the rules are missing or sorting fails, the game's own order is used.
 
@@ -99,6 +108,7 @@ only reads memory and calls lookups that change nothing.
 | `0x148` | `Inventory`: 8 stacks                                    |
 | `0x150` | `DynamicInventoryCraftingStock`: the choice of the player |
 | `0x160` | `InventorySetup`: up to 16 linked inventories            |
+| `0x168` | `ItemState`: slot, item ID, rarity and level             |
 
 3. Lookups: base inventories `0x140475DC0`, entity `0x1409B93F0`, component
    `0x1409C6270`, shared component `0x1409C69D0`, current player `0x1409C6710`,
