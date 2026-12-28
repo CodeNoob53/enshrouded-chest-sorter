@@ -5,6 +5,11 @@ project follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- Use the final distribution to resolve duplicate chest names. A chest
+  regains its short name in the same sort that makes the name unique.
+
 ### Added
 
 - Split mixed chests into available empty chests after top-ups and overflow.

@@ -172,6 +172,10 @@ These rules apply to chests the sorter labels automatically.
 | several groups of one category | `Supplies` |
 | groups with nothing in common | none |
 
+The sorter names chests after it finishes assigning items. If splitting
+a mixed chest leaves only one chest called “Supplies”, that chest gets the
+short name in the same sort, even if its own contents stayed the same.
+
 When several assigned chests would share the same name, the mod lists the
 groups in each chest after distribution, for example `Ore, Metal, Currency`.
 For a single group it uses the kinds inside. The original name is used if
