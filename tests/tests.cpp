@@ -874,6 +874,41 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         CHECK(plan.moves.size() == 1 && plan.moves[0].stack.amount == 10);
     }
     const auto automated = read_chest_options("[chests]\nrename_chests=1\n");
+    // Two resource chests need distinct labels until one of them splits.
+    // The untouched chest must regain its short label in that same sort.
+    {
+        std::vector<Chest> boxes{empty(1), empty(2)};
+        add(boxes[0], "Ore", 7);
+        add(boxes[0], "Cloth", 2);
+        add(boxes[1], "Wood", 10);
+        add(boxes[1], "Metal", 5);
+        boxes[0].groups = names.groups_in("Ore, Cloth");
+        boxes[1].groups = names.groups_in("Wood, Metal");
+        Layout prior;
+        prior.remember(boxes);
+        CHECK(plan_base(boxes, rules, names, {}, balance, prior).moves.empty());
+        for (auto& c : boxes) {
+            CHECK(c.suggested_name.find(", ") != std::string::npos);
+            c.name = c.suggested_name;
+            c.auto_named = true;
+        }
+        boxes.push_back(empty(3));
+        prior.remember(boxes);
+        const auto split = plan_base(boxes, rules, names, {}, balance, prior);
+        CHECK(split.moves.size() == 2 && split.no_space.empty());
+        CHECK(boxes[0].suggested_name == "Ore" && boxes[2].suggested_name == "Cloth");
+        CHECK(boxes[1].suggested_name == "Resources");
+        CHECK(names_to_give(boxes, {}).size() == 3);
+        prior.remember(boxes);
+        boxes[2].stacks.assign(boxes[0].stacks.begin() + 7, boxes[0].stacks.end());
+        boxes[0].stacks.resize(7);
+        for (auto& c : boxes) {
+            c.name = c.suggested_name;
+            c.auto_named = true;
+        }
+        CHECK(plan_base(boxes, rules, names, {}, balance, prior).moves.empty());
+        CHECK(names_to_give(boxes, {}).empty());
+    }
     // An established layout with one spare: split the cheaper half of a
     // mixed chest, preserve a closer pair and leave player chests alone.
     {
