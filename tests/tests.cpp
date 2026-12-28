@@ -184,7 +184,7 @@ void test_order(const Rules& rules) {
     CHECK(is_sorted_by_rules(stacks, rules));
     const uint32_t by_kind[] = {13, 16, 11, 12, 15, 14};
     for (size_t i = 0; i < stacks.size(); ++i) CHECK(stacks[i].item_id == by_kind[i]);
-    // Only variants of the same named item and tier exchange places.
+    // Group matching names across tiers, then compare rarity before level.
     // An unrelated ring must not split the family or get promoted by rarity.
     const auto variant = [&](uint32_t id, const char* name, uint8_t rarity, uint8_t tag, uint32_t amount = 1) {
         auto s = items.add(id, name, 1, amount, rarity);
@@ -196,14 +196,14 @@ void test_order(const Rules& rules) {
               variant(20, "Ring_T1_A", 0, 1, 9), variant(24, "Ring_T1_D", 3, 1)};
     CHECK(!is_sorted_by_rules(stacks, rules));
     sort_by_rules(stacks.data(), stacks.data() + stacks.size(), rules);
-    const uint32_t by_rarity[] = {22, 24, 20, 20, 21, 23};
+    const uint32_t by_rarity[] = {23, 22, 24, 20, 20, 21};
     for (size_t i = 0; i < stacks.size(); ++i) CHECK(stacks[i].item_id == by_rarity[i]);
-    CHECK(stacks[2].amount == 9 && stacks[3].amount == 4);
+    CHECK(stacks[3].amount == 9 && stacks[4].amount == 4);
     CHECK(is_sorted_by_rules(stacks, rules));
 
     stacks = {variant(25, "Ammo_T3_Spell_Fire_lvl12", 1, 3), variant(26, "Ammo_T3_Spell_Fire_lvl17", 4, 3)};
     sort_by_rules(stacks.data(), stacks.data() + stacks.size(), rules);
-    CHECK(stacks[0].item_id == 25 && stacks[1].item_id == 26);
+    CHECK(stacks[0].item_id == 26 && stacks[1].item_id == 25);
 
     // Named variants can also match distinct patterns in the same group.
     stacks = {variant(30, "Shield_T2_Lore_ShieldEpic_Ministory_17", 2, 5),
@@ -223,9 +223,17 @@ void test_order(const Rules& rules) {
     const InstanceQualities rolls{{100, {50, 1, 5}}, {101, {50, 4, 6}}, {102, {50, 3, 5}}, {103, {50, 4, 5}}};
     CHECK(!is_sorted_by_rules(stacks, rules, rolls));
     sort_by_rules(stacks.data(), stacks.data() + stacks.size(), rules, rolls);
-    const uint32_t by_instance[] = {103, 102, 100, 101};
+    const uint32_t by_instance[] = {101, 103, 102, 100};
     for (size_t i = 0; i < stacks.size(); ++i) CHECK(stacks[i].instance_id == by_instance[i]);
     CHECK(is_sorted_by_rules(stacks, rules, rolls));
+    // Different item levels inside one ID must not split the rarity order.
+    auto staff = items.add(51, "Weapon_T1_2H_Staff", kWeapons);
+    stacks.assign(3, staff);
+    for (uint32_t i = 0; i < stacks.size(); ++i) stacks[i].instance_id = 200 + i;
+    const InstanceQualities air{{200, {51, 2, 5}}, {201, {51, 4, 3}}, {202, {51, 1, 7}}};
+    sort_by_rules(stacks.data(), stacks.data() + stacks.size(), rules, air);
+    CHECK(stacks[0].instance_id == 201 && stacks[1].instance_id == 200 && stacks[2].instance_id == 202);
+    CHECK(is_sorted_by_rules(stacks, rules, air));
     CHECK(is_sorted_by_rules({}, rules));
     stacks[0].info = nullptr;
     CHECK(is_sorted_by_rules(stacks, rules));
@@ -1667,6 +1675,12 @@ void test_real_transfer(uint8_t* module) {
             state[17] = 5;
         }
         auto* state = const_cast<uint8_t*>(loot.instance_component(900, 0x168));
+        auto* range = const_cast<uint8_t*>(mace.info) + item_info::kLevelRange;
+        state[17] = 0;
+        const auto unlevelled = read_item_qualities(r.game, loot.ecs(), loot.action(), base.chests);
+        CHECK(unlevelled.contains(900) && unlevelled.at(900).level == 0 && unlevelled.at(900).rarity == 3);
+        state[17] = 5;
+        range[4] = 5;
         for (const auto offset : {4, 8, 16, 17}) {
             const auto saved = state[offset];
             state[offset] = offset == 17 ? 0 : 255;
@@ -1684,6 +1698,19 @@ void test_real_transfer(uint8_t* module) {
         const int calls = g_hook_calls;
         CHECK(tidy_chests(r.game, loot.ecs(), loot.action(), base.chests, rules, values).empty());
         CHECK(g_hook_calls == calls);
+        CHECK(finish_order(r.game, loot.ecs(), loot.action(), base.chests, rules, values).retried.empty());
+        CHECK(g_hook_calls == calls);
+        // Simulate the game leaving two instances in the wrong order.
+        std::swap(values.at(900).rarity, values.at(901).rarity);
+        auto skipped = r.game;
+        skipped.sort_inventory = [](void*, void*) {};
+        const auto failed = finish_order(skipped, loot.ecs(), loot.action(), base.chests, rules, values);
+        CHECK(failed.retried == std::vector<uint32_t>{11} && failed.unresolved == failed.retried);
+        const auto fixed = finish_order(r.game, loot.ecs(), loot.action(), base.chests, rules, values);
+        CHECK(fixed.problem.empty() && fixed.retried == failed.retried && fixed.unresolved.empty());
+        CHECK(base.chests[0].cells[0].stack.instance_id == 900);
+        CHECK(base.chests[0].cells[1].stack.instance_id == 901);
+        CHECK(g_hook_calls == calls + 1);
         test_qualities = nullptr;
     }
     FakeWorld world;
@@ -1794,6 +1821,7 @@ void test_real_transfer(uint8_t* module) {
     if (!finished.problem.empty()) std::printf("distribute: %s\n", finished.problem.c_str());
     CHECK(finished.problem.empty() && !finished.must_stop && finished.moved.size() == 5 && finished.left.empty());
     const auto kept = now();
+    CHECK(find_difference(kept, finished.after).empty());
     CHECK((count_items(kept, 11) == std::map<uint32_t, uint32_t>{{kOre, 500}}));
     CHECK((count_items(kept, 12) == std::map<uint32_t, uint32_t>{{kWood, 370}}));
     CHECK((count_items(kept, 13) == std::map<uint32_t, uint32_t>{{kMace, 2}}));
