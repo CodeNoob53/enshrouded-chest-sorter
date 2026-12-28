@@ -184,6 +184,39 @@ void test_order(const Rules& rules) {
     CHECK(is_sorted_by_rules(stacks, rules));
     const uint32_t by_kind[] = {13, 16, 11, 12, 15, 14};
     for (size_t i = 0; i < stacks.size(); ++i) CHECK(stacks[i].item_id == by_kind[i]);
+    // Only variants of the same named item and tier exchange places.
+    // A rarer unrelated ring and a higher tier must stay where they were.
+    const auto variant = [&](uint32_t id, const char* name, uint8_t rarity, uint8_t tag, uint32_t amount = 1) {
+        auto s = items.add(id, name, 1, amount, rarity);
+        const_cast<uint8_t*>(s.info)[item_info::kNameTag] = tag;
+        return s;
+    };
+    stacks = {variant(20, "Ring_T1_A", 0, 1, 4), variant(21, "Ring_T1_B", 4, 2),
+              variant(22, "Ring_T1_C", 3, 1), variant(23, "Ring_T2_A", 4, 1),
+              variant(20, "Ring_T1_A", 0, 1, 9), variant(24, "Ring_T1_D", 3, 1)};
+    CHECK(!is_sorted_by_rules(stacks, rules));
+    sort_by_rules(stacks.data(), stacks.data() + stacks.size(), rules);
+    const uint32_t by_rarity[] = {22, 21, 24, 20, 20, 23};
+    for (size_t i = 0; i < stacks.size(); ++i) CHECK(stacks[i].item_id == by_rarity[i]);
+    CHECK(stacks[3].amount == 9 && stacks[4].amount == 4);
+    CHECK(is_sorted_by_rules(stacks, rules));
+
+    stacks = {variant(25, "Ammo_T3_Spell_Fire_lvl12", 1, 3), variant(26, "Ammo_T3_Spell_Fire_lvl17", 4, 3)};
+    sort_by_rules(stacks.data(), stacks.data() + stacks.size(), rules);
+    CHECK(stacks[0].item_id == 25 && stacks[1].item_id == 26);
+
+    // Named variants can also match distinct patterns in the same group.
+    stacks = {variant(30, "Shield_T2_Lore_ShieldEpic_Ministory_17", 2, 5),
+              variant(31, "Craft_Shield_T2_Lore_ShieldEpic_Ministory_17", 4, 5)};
+    sort_by_rules(stacks.data(), stacks.data() + stacks.size(), rules);
+    CHECK(stacks[0].item_id == 31 && stacks[1].item_id == 30);
+    sort_like_game(stacks.data(), stacks.data() + stacks.size());
+    CHECK(stacks[0].item_id == 30 && stacks[1].item_id == 31);
+
+    stacks = {variant(40, "Ring_T1_Mana", 1, 0), variant(41, "Ring_T1_Mana", 3, 0),
+              variant(42, "Ring_T1_Stamina", 4, 0)};
+    sort_by_rules(stacks.data(), stacks.data() + stacks.size(), rules);
+    CHECK(stacks[0].item_id == 41 && stacks[1].item_id == 40 && stacks[2].item_id == 42);
     CHECK(is_sorted_by_rules({}, rules));
     stacks[0].info = nullptr;
     CHECK(is_sorted_by_rules(stacks, rules));
