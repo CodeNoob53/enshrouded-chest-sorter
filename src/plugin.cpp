@@ -67,6 +67,7 @@ std::string now() {
     return text;
 }
 
+#if MOD_DEV_BUILD
 void log(const std::string& text) {
     std::ofstream file(g_directory / "chest-sorter.log", std::ios::app);
     file << text << '\n';
@@ -80,6 +81,11 @@ void start_log() {
     if (const auto size = fs::file_size(path, error); !error && size > kMaxSize) fs::remove(path, error);
     log("\n=== " + now() + " Enshrouded Chest Sorter " MOD_FULL_VERSION);
 }
+
+#else
+void log(const std::string&) {}
+void start_log() {}
+#endif
 
 // Picks up edits of the ini file while the game is running.
 void reload_rules_if_changed() {
@@ -96,6 +102,11 @@ void reload_rules_if_changed() {
     g_store.configure(g_directory / "chest-sorter-layouts", text);
     g_rules = Rules::parse(text);
     g_options = read_chest_options(text);
+#if !MOD_DEV_BUILD
+    // Keep the same INI and layout fingerprint across public and dev builds.
+    g_options.log_plan = false;
+    g_options.snapshot = false;
+#endif
     g_balance = Balance::parse(text, g_rules);
     g_config_time = time;
     log("Loaded " + std::to_string(g_rules.size()) + " groups from chest-sorter.ini");
@@ -252,12 +263,14 @@ void distribute_items(void* ecs, const uint8_t* action) {
                 (raw.name_id ? std::to_string(*raw.name_id) : raw.name_problem.empty() ? "absent" : "unreadable"));
         }
     }
+#if MOD_DEV_BUILD
     if (g_options.log_plan && g_options.snapshot) {
         std::ofstream file(g_directory / "chest-sorter.snapshot", std::ios::binary);
         file << bench_snapshot(snapshot.chests);
         file.close();
         if (!file) log("Cannot write chest-sorter.snapshot");
     }
+#endif
     if (!g_can_transfer || g_rules.size() == 0) return;
     const auto qualities = read_item_qualities(g_game, ecs, action, snapshot.chests);
     const MagicSortScope magic_sort(qualities);
@@ -324,10 +337,9 @@ void install_chest_log(uint8_t* module, uint8_t* sort_routine) {
         log("Chest log is off, not recognised in this game version: " + missing);
         return;
     }
-    log(redirect_call(g_game.sort_inventory_call, spare_code(sort_routine, 0),
-                      reinterpret_cast<const void*>(&sort_inventory_replacement))
-            ? "Chest log is ready"
-            : "Chest log is off, could not patch memory");
+    const bool installed = redirect_call(g_game.sort_inventory_call, spare_code(sort_routine, 0),
+                                         reinterpret_cast<const void*>(&sort_inventory_replacement));
+    log(installed ? "Chest log is ready" : "Chest log is off, could not patch memory");
     const auto unknown = find_transfer_api(module, g_transfer);
     g_can_transfer = unknown.empty();
     if (!g_can_transfer) log("Moving is off, not recognised in this game version: " + unknown);
