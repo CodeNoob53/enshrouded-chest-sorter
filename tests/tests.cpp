@@ -185,7 +185,7 @@ void test_order(const Rules& rules) {
     const uint32_t by_kind[] = {13, 16, 11, 12, 15, 14};
     for (size_t i = 0; i < stacks.size(); ++i) CHECK(stacks[i].item_id == by_kind[i]);
     // Only variants of the same named item and tier exchange places.
-    // A rarer unrelated ring and a higher tier must stay where they were.
+    // An unrelated ring must not split the family or get promoted by rarity.
     const auto variant = [&](uint32_t id, const char* name, uint8_t rarity, uint8_t tag, uint32_t amount = 1) {
         auto s = items.add(id, name, 1, amount, rarity);
         const_cast<uint8_t*>(s.info)[item_info::kNameTag] = tag;
@@ -196,9 +196,9 @@ void test_order(const Rules& rules) {
               variant(20, "Ring_T1_A", 0, 1, 9), variant(24, "Ring_T1_D", 3, 1)};
     CHECK(!is_sorted_by_rules(stacks, rules));
     sort_by_rules(stacks.data(), stacks.data() + stacks.size(), rules);
-    const uint32_t by_rarity[] = {22, 21, 24, 20, 20, 23};
+    const uint32_t by_rarity[] = {22, 24, 20, 20, 21, 23};
     for (size_t i = 0; i < stacks.size(); ++i) CHECK(stacks[i].item_id == by_rarity[i]);
-    CHECK(stacks[3].amount == 9 && stacks[4].amount == 4);
+    CHECK(stacks[2].amount == 9 && stacks[3].amount == 4);
     CHECK(is_sorted_by_rules(stacks, rules));
 
     stacks = {variant(25, "Ammo_T3_Spell_Fire_lvl12", 1, 3), variant(26, "Ammo_T3_Spell_Fire_lvl17", 4, 3)};
@@ -217,6 +217,15 @@ void test_order(const Rules& rules) {
               variant(42, "Ring_T1_Stamina", 4, 0)};
     sort_by_rules(stacks.data(), stacks.data() + stacks.size(), rules);
     CHECK(stacks[0].item_id == 41 && stacks[1].item_id == 40 && stacks[2].item_id == 42);
+    auto ring = variant(50, "Ring_T1_Mana", 1, 6);
+    stacks.assign(4, ring);
+    for (uint32_t i = 0; i < stacks.size(); ++i) stacks[i].instance_id = 100 + i;
+    const InstanceQualities rolls{{100, {50, 1, 5}}, {101, {50, 4, 6}}, {102, {50, 3, 5}}, {103, {50, 4, 5}}};
+    CHECK(!is_sorted_by_rules(stacks, rules, rolls));
+    sort_by_rules(stacks.data(), stacks.data() + stacks.size(), rules, rolls);
+    const uint32_t by_instance[] = {103, 102, 100, 101};
+    for (size_t i = 0; i < stacks.size(); ++i) CHECK(stacks[i].instance_id == by_instance[i]);
+    CHECK(is_sorted_by_rules(stacks, rules, rolls));
     CHECK(is_sorted_by_rules({}, rules));
     stacks[0].info = nullptr;
     CHECK(is_sorted_by_rules(stacks, rules));
@@ -1594,9 +1603,13 @@ void test_balance(const Rules& rules, const std::string& ini, const std::string&
 }
 
 int g_hook_calls = 0;
+const InstanceQualities* test_qualities = nullptr;
 void counting_hook(ItemStack* begin, ItemStack* end, bool) {
     ++g_hook_calls;
-    sort_like_game(begin, end);
+    if (test_qualities) {
+        static const auto rules = Rules::parse("[groups]\nWeapons = @Weapons\n");
+        sort_by_rules(begin, end, rules, *test_qualities);
+    } else sort_like_game(begin, end);
 }
 
 // Maps the executable without running it. The untouched routine must agree
@@ -1636,6 +1649,43 @@ void test_real_transfer(uint8_t* module) {
     const_cast<uint8_t*>(wood.info)[0x14] = 50;
     const_cast<uint8_t*>(mace.info)[0x14] = 1;
     const_cast<uint8_t*>(mace.info)[kFlags] = 2;  // has its own state
+    {
+        FakeWorld loot;
+        loot.add_item(kMace, mace.info);
+        loot.add_instance(900);
+        loot.add_instance(901);
+        loot.add_chest(11, "", {{kMace, 1, 900}, {kMace, 1, 901}});
+        loot.open(11);
+        auto base = read_base(r.game, loot.ecs(), loot.action());
+        CHECK(base.problem.empty() && base.chests.size() == 1);
+        CHECK(read_item_qualities(r.game, loot.ecs(), loot.action(), base.chests).empty());
+        for (uint32_t i = 0; i < 2; ++i) {
+            auto* state = const_cast<uint8_t*>(loot.instance_component(900 + i, 0x168));
+            const uint32_t fields[] = {1100, i, kMace};
+            std::memcpy(state, fields, sizeof fields);
+            state[16] = static_cast<uint8_t>(3 + i);
+            state[17] = 5;
+        }
+        auto* state = const_cast<uint8_t*>(loot.instance_component(900, 0x168));
+        for (const auto offset : {4, 8, 16, 17}) {
+            const auto saved = state[offset];
+            state[offset] = offset == 17 ? 0 : 255;
+            CHECK(read_item_qualities(r.game, loot.ecs(), loot.action(), base.chests).size() == 1);
+            state[offset] = saved;
+        }
+        auto values = read_item_qualities(r.game, loot.ecs(), loot.action(), base.chests);
+        CHECK(values.size() == 2);
+        const auto rules = Rules::parse("[groups]\nWeapons = @Weapons\n");
+        test_qualities = &values;
+        CHECK(tidy_chests(r.game, loot.ecs(), loot.action(), base.chests, rules, values).empty());
+        CHECK(base.chests[0].cells[0].stack.instance_id == 901);
+        CHECK(base.chests[0].cells[1].stack.instance_id == 900);
+        CHECK(report_rarity(base.chests, values).find("1:5/4 2:5/3") != std::string::npos);
+        const int calls = g_hook_calls;
+        CHECK(tidy_chests(r.game, loot.ecs(), loot.action(), base.chests, rules, values).empty());
+        CHECK(g_hook_calls == calls);
+        test_qualities = nullptr;
+    }
     FakeWorld world;
     r.world = &world;
     for (const auto& item : {ore, wood, mace}) world.add_item(item.item_id, item.info);
