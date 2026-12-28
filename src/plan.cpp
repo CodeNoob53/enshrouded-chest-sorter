@@ -840,6 +840,52 @@ static Plan plan_roles(std::vector<Chest>& chests, const Rules& rules, const Che
     return plan;
 }
 
+// A saved overflow role fits just as well as the original one. Once space
+// reopens, prefer a dedicated chest without disturbing other residents.
+static void reclaim_overflow(std::vector<Chest>& chests, std::vector<Chest>& after, Plan& plan) {
+    if (!plan.no_space.empty()) return;
+    std::map<uint32_t, std::vector<size_t>> homes;
+    for (size_t i = 0; i < chests.size(); ++i) {
+        const auto& c = chests[i];
+        if (!c.takes_part() || c.only_item || c.groups.size() != 1) continue;
+        const auto role = c.groups.front();
+        const auto& stacks = after[i].stacks;
+        if (!stacks.empty() && std::all_of(stacks.begin(), stacks.end(), [&](const auto& s) {
+                return s.group == role || s.subgroup == role;
+            })) homes[role].push_back(i);
+    }
+    if (homes.empty()) return;
+    for (size_t from = 0; from < chests.size(); ++from) {
+        auto& source = chests[from];
+        if (!source.takes_part() || source.only_item || source.groups.size() < 2) continue;
+        auto& stacks = after[from].stacks;
+        if (std::any_of(stacks.begin(), stacks.end(),
+                        [&](const auto& s) { return fit(source, s) >= kCategory; })) continue;
+        const auto removed = std::erase_if(stacks, [&](const ChestStack& s) {
+            // Only original slots are safe to move. Never undo a more specific fit.
+            if (s.move != SIZE_MAX || s.group == kNoGroup) return false;
+            const auto role = s.subgroup != kNoGroup && has(source.groups, s.subgroup) ? s.subgroup : s.group;
+            const auto it = homes.find(role);
+            if (it == homes.end()) return false;
+            for (const auto to : it->second) {
+                auto moving = s;
+                moving.move = plan.moves.size();
+                if (!put(after[to], moving)) continue;
+                plan.moves.push_back({from, to, s});
+                return true;
+            }
+            return false;
+        });
+        if (!removed) continue;
+        std::erase_if(source.groups, [&](auto g) {
+            return std::none_of(stacks.begin(), stacks.end(),
+                                [&](const auto& s) { return s.group == g || s.subgroup == g; });
+        });
+        source.spare = source.groups.empty();
+        source.assigned = !source.spare;
+    }
+}
+
 // Split whole groups only after normal deposits and overflow have had first
 // claim on space. Use the smallest spares first, leaving larger ones available.
 static void split_mixed(std::vector<Chest>& chests, std::vector<Chest>& after, Plan& plan,
@@ -913,6 +959,7 @@ static Plan plan_automatic(std::vector<Chest>& chests, const Rules& rules, const
                            const ChestOptions& options, const Balance& balance, const Layout& previous) {
     std::vector<Chest> after;
     auto plan = plan_roles(chests, rules, names, options, balance, previous, after);
+    reclaim_overflow(chests, after, plan);
     split_mixed(chests, after, plan, rules, balance);
     finalize_names(chests, after, rules, names);
     return plan;
