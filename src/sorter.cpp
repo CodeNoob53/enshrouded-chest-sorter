@@ -3,7 +3,9 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
+#include <map>
 #include <tuple>
 #include <vector>
 
@@ -37,6 +39,47 @@ struct Entry {
     ItemStack stack;
 };
 
+// Start from the usual order. Only exchange positions belonging to the
+// same named item and tier. Move all stacks of an ID as one run so that
+// the game can still merge them, even if variants have different counts.
+void order_variants(std::span<const Entry> entries, ItemStack* out) {
+    using Run = std::span<const Entry>;
+    using Tag = std::array<uint8_t, 16>;
+    using Key = std::tuple<uint32_t, uint32_t, uint32_t, Tag, std::string_view>;
+    std::map<Key, std::vector<size_t>> positions;
+    std::vector<Run> runs;
+    while (!entries.empty()) {
+        const auto& first = entries.front();
+        size_t count = 1;
+        while (count < entries.size() && entries[count].stack.item_id == first.stack.item_id) ++count;
+        Tag tag{};
+        std::memcpy(tag.data(), first.stack.info + item_info::kNameTag, tag.size());
+        // Crafted and looted versions can have different internal names.
+        // Explicit level suffixes can differ even at the same tier.
+        const auto level = first.name.find("_lvl");
+        std::string_view qualifier;
+        if (tag == Tag{}) qualifier = first.name;
+        else if (level != std::string_view::npos) qualifier = first.name.substr(level);
+        if (tag != Tag{} || !qualifier.empty())
+            positions[{first.place.group, first.kind, first.tier, tag, qualifier}].push_back(runs.size());
+        runs.push_back(entries.first(count));
+        entries = entries.subspan(count);
+    }
+    const auto rarer = [](Run a, Run b) {
+        return a.front().stack.info[item_info::kRarity] > b.front().stack.info[item_info::kRarity];
+    };
+    std::vector<Run> variants;
+    for (const auto& [key, slots] : positions) {
+        if (slots.size() < 2) continue;
+        variants.clear();
+        for (const auto i : slots) variants.push_back(runs[i]);
+        std::stable_sort(variants.begin(), variants.end(), rarer);
+        for (size_t i = 0; i < slots.size(); ++i) runs[slots[i]] = variants[i];
+    }
+    for (const auto run : runs)
+        for (const auto& entry : run) *out++ = entry.stack;
+}
+
 }  // namespace
 
 std::string_view debug_name(const uint8_t* info) {
@@ -59,7 +102,7 @@ void sort_by_rules(ItemStack* begin, ItemStack* end, const Rules& rules) {
         return std::tie(a.place.group, a.kind, a.place.pattern, a.tier, a.name, a.stack.item_id, b.stack.amount) <
                std::tie(b.place.group, b.kind, b.place.pattern, b.tier, b.name, b.stack.item_id, a.stack.amount);
     });
-    for (const auto& entry : entries) *begin++ = entry.stack;
+    order_variants(entries, begin);
 }
 
 bool is_sorted_by_rules(std::span<const ItemStack> stacks, const Rules& rules) {

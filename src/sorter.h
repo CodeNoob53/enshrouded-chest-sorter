@@ -20,6 +20,7 @@ static_assert(sizeof(ItemStack) == 24);
 namespace item_info {
 inline constexpr size_t kItemId = 0x00;
 inline constexpr size_t kRarity = 0x17;
+inline constexpr size_t kNameTag = 0x48;  // GUID of the localized item name
 inline constexpr size_t kCategory = 0xCC;
 inline constexpr size_t kAmmunitionType = 0xCD;
 inline constexpr size_t kDebugName = 0x820;
