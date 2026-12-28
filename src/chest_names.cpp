@@ -155,10 +155,10 @@ ChestOptions read_chest_options(std::string_view ini) {
         const bool on = word != L"no" && word != L"off" && word != L"false" && word != L"0";
         if (key == "snapshot") options.snapshot = word == L"1";
         if (key == "log_plan") options.log_plan = on;
-        if (key == "move_items") options.move_items = word == L"1";
         if (key == "assign") options.assign = on;
-        if (key == "rename_chests") options.rename_chests = on;
-        if (key == "rename_my_names") options.rename_my_names = on;
+        if (key == "rename_chests") options.rename_chests = word == L"1";
     });
+    // Full automation always assigns by contents, even with an old assign=0.
+    if (options.rename_chests) options.assign = true;
     return options;
 }

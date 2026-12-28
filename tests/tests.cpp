@@ -3,6 +3,7 @@
 //   sorter_tests <chest-sorter.ini> <enshrouded.exe>     also hooks the real routine
 //   sorter_tests <chest-sorter.ini> <enshrouded.exe> <texts> <language>
 //                                                        also prints all chest names
+//   sorter_tests <chest-sorter.ini> --catalog <csv>      TSV with all three mod levels
 //   sorter_tests <chest-sorter.ini> --classify <csv>     prints the group of every item
 #include <windows.h>
 
@@ -123,7 +124,12 @@ void test_default_config(const Rules& rules) {
     CHECK(group("Food_T1_Goat_Bait", 13) == "Animal husbandry");
     CHECK(group("Material_T1_Goat_Feeding", 13) == "Animal husbandry");
     CHECK(group("Animal_Farm_Feeder_Goat", 6) == "Animal husbandry");
-    CHECK(group("Material_T2_Moth_FishingBait", 8) == "Fishing bait");
+    CHECK(group("Material_T2_Moth_FishingBait", 8) == "Animal husbandry");
+    CHECK(group("Material_T1_Fire_Fly_FishingBait", kMaterials) == "Animal husbandry");
+    CHECK(group("Animal_Pet_Feeder_Cat", 6) == "Animal husbandry");
+    CHECK(group("Animal_Pet_Housing_Sleeping_Bed_Cat", 6) == "Animal husbandry");
+    CHECK(group("Prop_Decoration_T0_Bowl_Wooden", 6) == "Furniture");
+    CHECK(group("Prop_Decoration_TX_Pillow_Animal_01_TwitchDrop", 6) == "Furniture");
     CHECK(group("Material_T1_Token_WeaponUpgrade_Rune01", kMaterials) == "Runes");
     CHECK(group("Material_T3_Fognest_Ressource", kMaterials) == "Essences");
     CHECK(group("Material_T1_Resin", kMaterials) == "Crafting materials");
@@ -137,6 +143,10 @@ void test_default_config(const Rules& rules) {
     CHECK(group("Material_T1_KryptCrystal", kMaterials) == "Essences");
     CHECK(group("Material_T7_Vorgoth_Blood", kMaterials) == "Essences");
     CHECK(group("Material_T6_PaperReed", kMaterials) == "Cloth");
+    CHECK(group("ColorPalette_T1_ColorPalette_01", 16) == "Dyes");
+    CHECK(group("Prop_Component_T2_Sawblades", kMaterials) == "Workshops");
+    CHECK(group("Prop_NPC_barber_hairstyle_dummy_wigHead_00_empty", 6) == "Furniture");
+    CHECK(group("Base_Door_Secret_Ancient", 6) == "Furniture");
     CHECK(group("Material_T5_SlurpBroth", kMaterials) == "Cooking");
     CHECK(group("NpcSummoner_Intro", 6) == "Tools");
     CHECK(group("Tool_Camera", 3) == "Tools");
@@ -240,7 +250,6 @@ void test_chest_names(const Rules& rules, const std::string& ini, const std::str
     CHECK(ChestNames::build(table, small, "", [](uint32_t) { return ""; }).display_name(0) == "Ore");
     CHECK(ChestNames::build("", small, "de-DE", game).display_name(0) == "Ore");
 
-    CHECK(read_chest_options(ini).move_items == false && read_chest_options("[chests]\nmove_items = 1 ; x\n").move_items);
     CHECK(read_chest_options(ini).log_plan && !read_chest_options("").log_plan);
     CHECK(!read_chest_options("[chests]\nlog_plan = 0 ; 1 - yes\n").log_plan);
     CHECK(read_chest_options("[chests]\nlog_plan = 1   ; 1 - yes, 0 - no\n").log_plan);
@@ -299,16 +308,19 @@ void test_assign_groups(const Rules& rules, const std::string& ini, const std::s
         {3, "Мій ящик", {}, {}, true, 8, {stack_of(1, ore, 1, 10)}},
         {4, "", {}, {}, false, 8, {stack_of(1, ore, 1, 10)}},
     };
-    assign_groups(chests, rules, names);
-    CHECK(chests[0].groups.front() == ore && chests[1].groups.front() == wood);
+    const auto manage_all = read_chest_options("[chests]\nrename_chests = 1\nassign = 0\n");
+    CHECK(manage_all.assign && manage_all.rename_chests);
+    assign_groups(chests, rules, names, manage_all);
+    CHECK(!chests[0].groups.empty() && chests[0].groups.front() == ore);
+    CHECK(!chests[1].groups.empty() && chests[1].groups.front() == wood);
     CHECK(chests[0].suggested_name.starts_with("Руда") && chests[1].suggested_name.starts_with("Дерево"));
-    CHECK(chests[2].groups.front() == metal && chests[3].groups.empty());
+    CHECK(!chests[2].groups.empty() && chests[2].groups.front() == metal && chests[3].groups.empty());
     const auto shipped = read_chest_options(ini), none = read_chest_options("");
     CHECK(shipped.snapshot && !none.snapshot);
-    CHECK(shipped.assign && shipped.rename_chests && shipped.rename_my_names);
-    CHECK(none.assign && none.rename_chests && none.rename_my_names);
-    const auto off = read_chest_options("[chests]\nassign = 0\nrename_chests = 0;x\nrename_my_names=0\n");
-    CHECK(!off.assign && !off.rename_chests && !off.rename_my_names);
+    CHECK(shipped.assign && !shipped.rename_chests);
+    CHECK(none.assign && !none.rename_chests);
+    const auto off = read_chest_options("[chests]\nassign = 0\nrename_chests = 0;x\n");
+    CHECK(!off.assign && !off.rename_chests);
 
     // Random crowded bases: nothing is lost, no chest overflows.
     const auto balance = Balance::parse(ini, rules);
@@ -400,12 +412,14 @@ void test_assign_groups(const Rules& rules, const std::string& ini, const std::s
         // The same with the chests renamed.
         for (size_t turn = 0; turn < later.size(); ++turn) {
             for (auto& c : after) {
-                if (!c.suggested_name.empty()) c.name = c.suggested_name;
+                if (!c.suggested_name.empty()) {
+                    c.name = c.suggested_name;
+                }
                 c.suggested_name.clear();
                 c.groups = names.groups_in(c.name);
                 c.assigned = c.spare = false;
             }
-            assign_groups(after, rules, names, {}, balance);
+            assign_groups(after, rules, names, manage_all, balance);
             const auto next_plan = plan_distribution(after);
             CHECK(apply(after, next_plan));
             CHECK(total(after) == total(base));
@@ -463,19 +477,26 @@ void test_names_to_give() {
         return ids;
     };
     ChestOptions options;
+    options.rename_chests = true;
     CHECK((numbers(options) == std::vector<uint32_t>{1, 3, 4}));
-    options.rename_my_names = false;
-    CHECK((numbers(options) == std::vector<uint32_t>{1}));
     options.rename_chests = false;
-    CHECK(numbers(options).empty());
+    CHECK((numbers(options) == std::vector<uint32_t>{1}));
+    auto previous = chests;
+    previous[2].auto_named = previous[3].auto_named = true;
+    const auto managed = names_to_give(previous, options);
+    CHECK(managed.size() == 3 && managed[1].chest == 3 && managed[2].to.empty());
+    options.assign = false;
+    CHECK(names_to_give(previous, options).empty());
+    options.assign = true;
     // A chest the plan leaves alone keeps its name.
     CHECK(names_to_give({{1, "моє", {}, {}, true, 8, {}}}, {}).empty());
+    options.rename_chests = true;
     // Too long for the game: cut between two letters.
     std::string name = "x";
     while (name.size() < 400) name += "Ї";
-    const auto cut = names_to_give({chest(1, "", name.c_str(), true)}, {});
+    const auto cut = names_to_give({chest(1, "", name.c_str(), true)}, options);
     CHECK(cut.size() == 1 && cut[0].to.size() == 255 && name.starts_with(cut[0].to));
-    CHECK(names_to_give({chest(1, cut[0].to.c_str(), name.c_str(), true)}, {}).empty());
+    CHECK(names_to_give({chest(1, cut[0].to.c_str(), name.c_str(), true)}, options).empty());
     CHECK(report_names({{0, 1, "", "Руда"}, {2, 3, "моє", ""}}, true) ==
           "ПЕРЕЙМЕНОВАНО:\n    Ящик 1, без назви → \"Руда\"\n    Ящик 3, \"моє\" → без назви");
 }
@@ -600,6 +621,7 @@ void test_real_lookups(uint8_t* module, uint8_t* sort_routine, const Rules& rule
 }
 
 void test_subgroups(const Rules& rules, const std::string& csv) {
+    const auto automated = read_chest_options("[chests]\nrename_chests=1\n");
     const auto names = ukrainian_names(rules, csv);
     const auto kind = [&](const char* name, uint8_t category) {
         return rules.group_name(rules.subgroup(name, category, rules.place(name, category).group));
@@ -608,8 +630,22 @@ void test_subgroups(const Rules& rules, const std::string& csv) {
     CHECK(kind("Weapon_T5_1H_SwordEpic_01", kWeapons) == "Swords");
     CHECK(kind("Weapon_T5_2H_GreatSword_01", kWeapons) == "Great swords");
     CHECK(kind("Weapon_T5_2H_GreatAxeEpic_01", kWeapons) == "Great axes");
+    CHECK(kind("Prop_Component_T2_Sawblades", kMaterials) == "Station parts");
+    CHECK(kind("Prop_Component_Athanor", 6) == "Station parts");
+    CHECK(kind("Prop_Production_T2_Table_Saw", 6) == "Production stations");
+    CHECK(kind("Prop_NPC_Loom", 6) == "Production stations");
+    CHECK(kind("Craftingstation_Farmer_Kitchen", 6) == "Crafting stations");
+    CHECK(kind("Base_Door_Secret_Ancient", 6) == "Secret doors");
+    CHECK(kind("T1_Seedling_Greenhillzone_Tree_01", 6) == "Tree seedlings");
+    CHECK(kind("Material_T5_SlurpBroth", kMaterials) == "Ectoplasm");
     CHECK(kind("Material_T2_Piglet_Feeding_CozyWinter_DLC", 13) == "Animal food");
     CHECK(kind("Food_T1_Bunny_Bait", 13) == "Animal bait");
+    CHECK(kind("Material_T6_01COMMON_FishingBait_improved", 8) == "Fishing bait");
+    CHECK(kind("Animal_Pet_Feeder_Cat", 6) == "Feeders");
+    CHECK(kind("Animal_Farm_Feeder_Yak", 6) == "Feeders");
+    CHECK(kind("Animal_Pet_Housing_Sleeping_Bed_Dog", 6) == "Animal beds");
+    CHECK(kind("Animal_Farm_Housing_Sleeping_Bed", 6) == "Animal beds");
+    CHECK(kind("Animal_Pet_Cat_01_Black", 6) == "Animals");
     CHECK(kind("Consumable_Toy_Grenade_Snowball_T5", kWeapons) == "(unmatched)");
     CHECK(kind("Consumable_Toy_Fireworks_01_Red_Mortar_T4", 6) == "Fireworks");
     CHECK(kind("Prop_Decoration_T2_StoneTotem_01A", 6) == "Statues");
@@ -621,6 +657,9 @@ void test_subgroups(const Rules& rules, const std::string& csv) {
     CHECK(kind("Consumable_Potion_Antidote_Poison_T2", kConsumables) == "Antidotes");
     CHECK(kind("Ammo_T3_Spell_Acid_Cone_lvl17", 8) == "Poison spells");
     CHECK(kind("Ammo_T1_Spell_Root_lvl5", 8) == "Poison spells");
+    CHECK(kind("Prop_Decoration_Comfort_T2_Illumination_Floor_HollowHalls_Standing_Torch", 6) == "Lighting");
+    CHECK(kind("Prop_Decoration_Comfort_T1_Floor_Fur", 6) == "Rugs and cushions");
+    CHECK(kind("Ammo_T6_Spell_MagicShield_lvl38", 8) == "Support spells");
     CHECK(kind("Ammo_T6_Spell_Ice_Totem_lvl38", 8) == "Ice spells");
     CHECK(kind("Material_T1_Twigs", kMaterials) == "Twigs");
     CHECK(kind("Material_T1_Charcoal", kMaterials) == "Coal");
@@ -656,11 +695,11 @@ void test_subgroups(const Rules& rules, const std::string& csv) {
     };
     // Few maces: everything is one chest of weapons.
     auto chests = base(10, 10);
-    assign_groups(chests, rules, names);
+    assign_groups(chests, rules, names, automated);
     CHECK(suggested(chests) == std::multiset<std::string>{"Зброя"});
     // Enough maces for a whole chest: they get their own, the rest are weapons.
     chests = base(30, 10);
-    assign_groups(chests, rules, names);
+    assign_groups(chests, rules, names, automated);
     CHECK((suggested(chests) == std::multiset<std::string>{"Булави", "Зброя"}));
     const auto plan = plan_distribution(chests);
     CHECK(plan.no_space.empty());
@@ -680,7 +719,7 @@ void test_subgroups(const Rules& rules, const std::string& csv) {
              {"Weapon_T1_2H_Bow_01", 10}, {"Weapon_T1_2H_Staff_01", 9}, {"Weapon_T1_1H_Wand_01", 11}, {"Weapon_T1_Lore_01", 2}}) {
         for (const auto& s : weapons(name, count)) arsenal[dealt++ % 4].stacks.push_back(s);
     }
-    assign_groups(arsenal, rules, names);
+    assign_groups(arsenal, rules, names, automated);
     const auto divided = plan_distribution(arsenal);
     CHECK(divided.no_space.empty());
     std::map<uint32_t, std::set<size_t>> places;
@@ -697,6 +736,31 @@ void test_subgroups(const Rules& rules, const std::string& csv) {
     }
     CHECK(places.size() == 8);
 
+    CHECK(rules.group_name(rules.category(rules.place("Prop_Component_Athanor", 6).group)) == "Construction");
+    CHECK(rules.group_name(rules.category(rules.place("ColorPalette_T1_ColorPalette_01", 16).group)) == "Resources");
+
+    // Classify by use, including the Farmer's buildable pet equipment.
+    {
+        std::vector<Chest> boxes{{1, "", {}, {}, true, 24, {}}, {2, "", {}, {}, true, 24, {}}};
+        const auto care = rules.place("Animal_Pet_Feeder_Cat", 6).group;
+        CHECK(rules.group_name(rules.category(care)) == "Animal care");
+        CHECK(rules.category(care) != rules.category(rules.place("Food_T3_dish_meat_ChickenSoup", 7).group));
+        uint32_t item = 0;
+        struct Sample { const char* name; uint8_t type; };
+        for (const auto& [name, type] : std::vector<Sample>{
+                 {"Animal_Pet_Feeder_Cat", 6}, {"Animal_Pet_Housing_Sleeping_Bed_Cat", 6},
+                 {"Food_T1_Goat_Bait", 13}, {"Material_T1_Goat_Feeding", 13},
+                 {"Material_T1_Fire_Fly_FishingBait", 9}, {"Food_T3_dish_meat_ChickenSoup", 7}}) {
+            const auto g = rules.place(name, type).group;
+            ++item;
+            boxes[0].stacks.push_back({item, item, 1, 1, g, name, rules.subgroup(name, type, g), rules.category(g)});
+        }
+        const auto care_plan = plan_base(boxes, rules, names);
+        CHECK(care_plan.no_space.empty() && care_plan.moves.size() == 1);
+        CHECK(boxes[0].suggested_name == names.display_name(care));
+        if (!care_plan.moves.empty()) CHECK(care_plan.moves.front().stack.item_id == item);
+    }
+
     // An item that fills a whole chest gets it, the rest stays with the group.
     const auto husbandry = rules.place("Food_T1_Goat_Bait", 13).group;
     const auto food = [&](uint32_t id, const char* name, const char* title) {
@@ -707,7 +771,7 @@ void test_subgroups(const Rules& rules, const std::string& csv) {
         for (uint32_t c = 0; c < 3; ++c) farm.push_back({c + 1, "", {}, {}, true, 24, {}});
         for (size_t i = 0; i < count; ++i) farm[i % 3].stacks.push_back(food(1, "Food_T1_Goat_Bait", "Goat bait"));
         farm[0].stacks.push_back(food(2, "Food_T2_Dog_Bait", "Dog bait"));
-        const auto farm_plan = plan_base(farm, rules, names);
+        const auto farm_plan = plan_base(farm, rules, names, automated);
         CHECK(farm_plan.no_space.empty());
         const auto own = std::count_if(farm.begin(), farm.end(), [](const Chest& c) { return c.suggested_name == "Goat bait"; });
         CHECK(own == (count >= 24 ? 1 : 0));
@@ -743,6 +807,215 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         }
     };
     const auto empty = [](uint32_t id) { return Chest{id, "", {}, {}, true, 24, {}}; };
+    // While a potion chest is protected, a shared food chest takes its role.
+    // Returning it should move one stack back, not drain eleven into food.
+    {
+        std::vector<Chest> boxes{empty(1), empty(2)};
+        boxes[0].name = "ecs auto";
+        boxes[1].groups = {names.groups_in("Cooked food").at(0), names.groups_in("Potions").at(0)};
+        add(boxes[0], "Potions", 11);
+        add(boxes[1], "Cooked food", 5);
+        add(boxes[1], "Potions", 1);
+        Layout previous;
+        previous.remember(boxes);
+        const auto restored = plan_base(boxes, rules, names, {}, balance, previous);
+        CHECK(restored.no_space.empty() && restored.moves.size() == 1);
+        if (!restored.moves.empty())
+            CHECK(restored.moves[0].from == 1 && restored.moves[0].to == 0);
+        CHECK(boxes[0].assigned && !boxes[0].spare && boxes[0].suggested_name == "Potions");
+    }
+    // All named chests are receive-only, even if their label matches a group.
+    {
+        std::vector<Chest> boxes{empty(1), empty(2), empty(3), empty(4)};
+        boxes[0].name = "Weekend";
+        boxes[2].name = "Ore";
+        boxes[3].name = "Reserved";
+        add(boxes[0], "Wood", 1);
+        add(boxes[0], "Ore", 1);
+        add(boxes[2], "Cloth", 1);
+        auto& logs = boxes[0].stacks[0];
+        logs.instance_id = 0;
+        logs.max_amount = 10;
+        boxes[1].stacks.push_back(logs);
+        boxes[1].stacks[0].slot = 7;
+        add(boxes[1], "Wood", 1);  // another type of wood
+        add(boxes[1], "Ore", 1);
+        // "Ore" contains only cloth. It must refuse ore and accept matching cloth.
+        boxes[1].stacks.push_back(boxes[2].stacks.front());
+        boxes[1].stacks.back().instance_id = ++next_id;
+        boxes[0].slots = 2;  // full, but logs can merge
+        const auto original = boxes;
+        Layout prior;
+        prior.remember(boxes);
+        const auto plan = plan_base(boxes, rules, names, {}, balance, prior);
+        CHECK(plan.moves.size() == 2);
+        if (plan.moves.size() == 2) {
+            CHECK(plan.moves[0].to == 0 && plan.moves[0].stack.slot == 7);
+            CHECK(plan.moves[1].to == 2 && plan.moves[1].stack.item_id == boxes[2].stacks[0].item_id);
+        }
+        for (const auto& m : plan.moves) CHECK(m.from == 1);
+        const auto log = report(boxes, plan, names, false, true);
+        CHECK(log.find("receive only") != std::string::npos);
+        CHECK(log.find("To chest 1 → Weekend") != std::string::npos);
+        for (const auto& rename : names_to_give(boxes, {})) CHECK(rename.number == 1);
+        auto closed = original;
+        closed[0].stacks[0].amount = 10;
+        closed[2].accepts_deposits = false;
+        CHECK(plan_base(closed, rules, names).moves.empty());
+        auto manual = original;
+        ChestOptions mode;
+        mode.assign = false;
+        CHECK(plan_base(manual, rules, names, mode).moves.size() == 2);
+        manual[1].name = "Also reserved";
+        CHECK(plan_base(manual, rules, names).moves.empty());
+    }
+    {
+        std::vector<Chest> boxes{empty(1), empty(2), empty(3), empty(4)};
+        boxes[1].name = "My gear";
+        add(boxes[1], "Ore", 1);
+        for (const auto i : {0, 2, 3}) {
+            add(boxes[i], "Cloth", 3);
+            add(boxes[i], "Metal", 4);
+            add(boxes[i], "Potions", 3);
+        }
+        const auto plan = plan_base(boxes, rules, names);
+        CHECK(!plan.moves.empty());
+        for (const auto& m : plan.moves) {
+            CHECK(m.from != 1 && m.to != 1 && m.to < boxes.size());
+            const auto& source = boxes.at(m.from).stacks;
+            CHECK(std::any_of(source.begin(), source.end(), [&](const auto& a) { return a.item_id == m.stack.item_id; }));
+        }
+    }
+    // One slot feeds two protected chests, then the automatic layout sees only the rest.
+    {
+        const auto ore = names.groups_in("Ore").at(0);
+        const auto stack = [&](uint32_t amount) {
+            ChestStack item{501, 0, amount, 100, ore, "Ore"};
+            item.slot = 0;
+            return item;
+        };
+        std::vector<Chest> boxes{empty(1), empty(2), empty(3), empty(4)};
+        boxes[0].name = "Ore";
+        boxes[0].slots = 1;
+        boxes[0].stacks = {stack(90)};
+        boxes[1].stacks = {stack(50)};
+        boxes[2].name = "Ore";
+        boxes[2].slots = 1;
+        boxes[2].stacks = {stack(85)};
+        // Give the destination a clear majority of the remaining stacks.
+        boxes[3].stacks = {stack(60), stack(100)};
+        boxes[3].stacks[1].slot = 1;
+        Layout prior;
+        prior.remember(boxes);
+        prior.roles[4].groups = {ore};
+        auto split = boxes;
+        auto plan = plan_base(split, rules, names, {}, balance, prior);
+        CHECK(plan.moves.size() == 3);
+        if (plan.moves.size() == 3) {
+            CHECK(plan.moves[0].from == 1 && plan.moves[0].to == 0 && plan.moves[0].stack.amount == 10);
+            CHECK(plan.moves[1].from == 1 && plan.moves[1].to == 2 && plan.moves[1].stack.amount == 15);
+            CHECK(plan.moves[2].from == 1 && plan.moves[2].to == 3 && plan.moves[2].stack.amount == 25);
+        }
+        boxes[2].stacks = {stack(100)};
+        auto manual = read_chest_options("[chests]\nassign=0\n");
+        auto partial = boxes;
+        plan = plan_base(partial, rules, names, manual);
+        CHECK(plan.moves.size() == 1 && plan.moves[0].stack.amount == 10 && plan.moves[0].source_amount == 50);
+        boxes[0].name = "Weekend";
+        plan = plan_base(boxes, rules, names, manual);
+        CHECK(plan.moves.size() == 1 && plan.moves[0].stack.amount == 10);
+    }
+    const auto automated = read_chest_options("[chests]\nrename_chests=1\n");
+    // Two resource chests need distinct labels until one of them splits.
+    // The untouched chest must regain its short label in that same sort.
+    {
+        std::vector<Chest> boxes{empty(1), empty(2)};
+        add(boxes[0], "Ore", 7);
+        add(boxes[0], "Cloth", 2);
+        add(boxes[1], "Wood", 10);
+        add(boxes[1], "Metal", 5);
+        boxes[0].groups = names.groups_in("Ore, Cloth");
+        boxes[1].groups = names.groups_in("Wood, Metal");
+        Layout prior;
+        prior.remember(boxes);
+        CHECK(plan_base(boxes, rules, names, {}, balance, prior).moves.empty());
+        for (auto& c : boxes) {
+            CHECK(c.suggested_name.find(", ") != std::string::npos);
+            c.name = c.suggested_name;
+            c.auto_named = true;
+        }
+        boxes.push_back(empty(3));
+        prior.remember(boxes);
+        const auto split = plan_base(boxes, rules, names, {}, balance, prior);
+        CHECK(split.moves.size() == 2 && split.no_space.empty());
+        CHECK(boxes[0].suggested_name == "Ore" && boxes[2].suggested_name == "Cloth");
+        CHECK(boxes[1].suggested_name == "Resources");
+        CHECK(names_to_give(boxes, {}).size() == 3);
+        prior.remember(boxes);
+        boxes[2].stacks.assign(boxes[0].stacks.begin() + 7, boxes[0].stacks.end());
+        boxes[0].stacks.resize(7);
+        for (auto& c : boxes) {
+            c.name = c.suggested_name;
+            c.auto_named = true;
+        }
+        CHECK(plan_base(boxes, rules, names, {}, balance, prior).moves.empty());
+        CHECK(names_to_give(boxes, {}).empty());
+    }
+    // An established layout with one spare: split the cheaper half of a
+    // mixed chest, preserve a closer pair and leave player chests alone.
+    {
+        std::vector<Chest> boxes{empty(1), empty(2), empty(3), empty(4), empty(5)};
+        add(boxes[0], "Potions", 12);
+        add(boxes[0], "Cooked food", 5);
+        add(boxes[1], "Ore", 10);
+        add(boxes[1], "Metal", 3);
+        boxes[0].groups = names.groups_in("Potions, Cooked food");
+        boxes[1].groups = names.groups_in("Ore, Metal");
+        boxes[3].name = "Personal";
+        boxes[4].accepts_deposits = false;
+        Layout previous;
+        previous.remember(boxes);
+        auto original = boxes;
+        const auto split = plan_base(boxes, rules, names, {}, balance, previous);
+        CHECK(split.no_space.empty() && split.moves.size() == 5);
+        for (const auto& m : split.moves)
+            CHECK(m.from == 0 && m.to == 2 && m.stack.group == names.groups_in("Cooked food").at(0));
+        CHECK(boxes[0].suggested_name == "Potions" && boxes[2].suggested_name == "Cooked food");
+        CHECK(boxes[1].groups == original[1].groups && !boxes[3].assigned && !boxes[4].assigned);
+        previous.remember(boxes);
+        boxes[2].stacks.assign(boxes[0].stacks.begin() + 12, boxes[0].stacks.end());
+        boxes[0].stacks.resize(12);
+        std::swap(boxes[0], boxes[2]);
+        CHECK(plan_base(boxes, rules, names, {}, balance, previous).moves.empty());
+
+        // Two spares, one small. Move a whole group into each, never a fraction.
+        original[2].slots = 3;
+        original.push_back(empty(6));
+        auto small = original;
+        small.back().slots = 2;
+        small[2].slots = 2;
+        previous.remember(small);
+        CHECK(plan_base(small, rules, names, {}, balance, previous).moves.empty());
+        previous.remember(original);
+        const auto two = plan_base(original, rules, names, {}, balance, previous);
+        CHECK(two.moves.size() == 8 && two.no_space.empty());
+        for (const auto& m : two.moves)
+            CHECK((m.from == 1 && m.to == 2) || (m.from == 0 && m.to == 5));
+    }
+    // A protected empty chest and a chest with deposits disabled must
+    // never be chosen, even when both have enough room for a whole group.
+    {
+        std::vector<Chest> boxes{empty(1), empty(2), empty(3)};
+        boxes[0].groups = names.groups_in("Potions, Cooked food");
+        add(boxes[0], "Potions", 12);
+        add(boxes[0], "Cooked food", 5);
+        boxes[1].name = "Personal";
+        boxes[2].accepts_deposits = false;
+        Layout previous;
+        previous.remember(boxes);
+        CHECK(plan_base(boxes, rules, names, {}, balance, previous).moves.empty());
+        CHECK(!boxes[1].assigned && !boxes[2].assigned);
+    }
     // A deposit in a different chest must not reshuffle two established pairs.
     {
         auto ore = names.groups_in("Ore").at(0);
@@ -763,17 +1036,56 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         auto cold = stocked;
         auto off = balance;
         off.stability = 0;
-        const auto reset = plan_base(cold, rules, names, {}, off, previous);
+        const auto reset = plan_base(cold, rules, names, automated, off, previous);
         CHECK(reset.moves.size() > 1);
         auto replaced = stocked;
         replaced[1].id = 99;
-        CHECK(plan_base(replaced, rules, names, {}, balance, previous).moves.size() == reset.moves.size());
-        const auto deposit = plan_base(stocked, rules, names, {}, balance, previous);
+        CHECK(plan_base(replaced, rules, names, automated, balance, previous).moves.size() == reset.moves.size());
+        const auto deposit = plan_base(stocked, rules, names, automated, balance, previous);
         CHECK(deposit.no_space.empty() && deposit.moves.size() == 1);
         if (deposit.moves.size() == 1) {
             CHECK(deposit.moves.front().stack.group == ore);
             CHECK(deposit.moves.front().from == 0 && deposit.moves.front().to == 1);
         }
+    }
+    // Withdrawal leaves enough room to bring overflow home, even though
+    // the saved layout still accepts the group in both chests.
+    for (const auto* label : {"Jewelry", "Ore"}) {
+        std::vector<Chest> boxes{empty(1), empty(2)};
+        add(boxes[0], label, 13);
+        add(boxes[1], "Weapons", 11);
+        add(boxes[1], "Weapon gems", 4);
+        add(boxes[1], label, 4);
+        boxes[0].groups = names.groups_in(label);
+        boxes[1].groups = names.groups_in("Weapons, Weapon gems");
+        const auto group = boxes[0].groups.front();
+        boxes[1].groups.push_back(group);
+        Layout prior;
+        prior.remember(boxes);
+        auto tight = boxes;
+        add(tight[0], label, 9);
+        const auto partial = plan_base(tight, rules, names, {}, balance, prior);
+        CHECK(partial.moves.size() == 2 && partial.no_space.empty());
+        for (const auto& m : partial.moves)
+            CHECK(m.from == 1 && m.to == 0 && m.stack.group == group);
+        CHECK(std::find(tight[1].groups.begin(), tight[1].groups.end(), group) != tight[1].groups.end());
+        Layout filled;
+        filled.remember(tight);
+        tight[0].stacks.insert(tight[0].stacks.end(), tight[1].stacks.begin() + 15, tight[1].stacks.begin() + 17);
+        tight[1].stacks.erase(tight[1].stacks.begin() + 15, tight[1].stacks.begin() + 17);
+        const auto again = plan_base(tight, rules, names, {}, balance, filled);
+        CHECK(again.moves.empty() && again.no_space.empty());
+
+        const auto back = plan_base(boxes, rules, names, {}, balance, prior);
+        CHECK(back.moves.size() == 4 && back.no_space.empty());
+        for (const auto& m : back.moves)
+            CHECK(m.from == 1 && m.to == 0 && m.stack.group == group);
+        CHECK(std::find(boxes[1].groups.begin(), boxes[1].groups.end(), group) == boxes[1].groups.end());
+        CHECK(boxes[1].suggested_name.find(label) == std::string::npos);
+        prior.remember(boxes);
+        boxes[0].stacks.insert(boxes[0].stacks.end(), boxes[1].stacks.begin() + 15, boxes[1].stacks.end());
+        boxes[1].stacks.resize(15);
+        CHECK(plan_base(boxes, rules, names, {}, balance, prior).moves.empty());
     }
     // When jewelry fills its chest, only armor needs to go. Prefer the
     // equipment chest over a mixed chest that also contains tools.
@@ -795,7 +1107,7 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         Layout previous;
         previous.remember(full);
         add(full[1], "Jewelry", 1);
-        const auto result = plan_base(full, rules, names, {}, balance, previous);
+        const auto result = plan_base(full, rules, names, automated, balance, previous);
         CHECK(result.no_space.empty());
         CHECK(result.moves.size() == 5);
         for (const auto& m : result.moves)
@@ -815,7 +1127,7 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         Layout previous;
         previous.remember(tight);
         add(tight[2], "Jewelry", 1);
-        const auto overflow = plan_base(tight, rules, names, {}, balance, previous);
+        const auto overflow = plan_base(tight, rules, names, automated, balance, previous);
         CHECK(overflow.no_space.empty() && overflow.moves.size() == 1);
         if (overflow.moves.size() == 1) CHECK(overflow.moves.front().from == 2 && overflow.moves.front().to == 1);
     }
@@ -825,7 +1137,7 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
     add(pairs[0], "Wood", 4);
     add(pairs[1], "Metal", 9);
     add(pairs[1], "Crafting materials", 3);
-    const auto paired = plan_base(pairs, rules, names, {}, balance);
+    const auto paired = plan_base(pairs, rules, names, automated, balance);
     CHECK(paired.no_space.empty());
     const std::set<std::string> labels{pairs[0].suggested_name, pairs[1].suggested_name};
     CHECK((labels == std::set<std::string>{"Ore, Metal", "Wood, Crafting materials"}));
@@ -838,7 +1150,7 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         chest.suggested_name.clear();
         chest.slots = 14;
     }
-    const auto constrained = plan_base(separate, rules, names, {}, balance);
+    const auto constrained = plan_base(separate, rules, names, automated, balance);
     CHECK(constrained.no_space.empty());
     CHECK(separate[0].suggested_name != "Ore, Metal" && separate[1].suggested_name != "Ore, Metal");
     CHECK(balance.pair_categories.contains(rules.category(names.groups_in("Ore").at(0))));
@@ -848,17 +1160,17 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
     std::vector<Chest> one = {empty(1)};
     add(one[0], "Cloth", 5);
     add(one[0], "Leather", 3);
-    assign_groups(one, rules, names);
+    assign_groups(one, rules, names, automated);
     CHECK(one[0].suggested_name == "Resources");
     CHECK(names.groups_in("Resources") == std::vector<uint32_t>{rules.category(names.groups_in("Cloth")[0])});
     one = {empty(1)};
     add(one[0], "Cloth", 5);
     add(one[0], "Potions", 3);
-    assign_groups(one, rules, names);
+    assign_groups(one, rules, names, automated);
     CHECK(one[0].assigned && one[0].suggested_name.empty() && one[0].groups.size() == 2);
     one = {empty(1)};
     add(one[0], "Potions", 3);
-    assign_groups(one, rules, names);
+    assign_groups(one, rules, names, automated);
     CHECK(one[0].suggested_name == "Potions");
 
     // Three chests, three categories: each gets its own chest.
@@ -866,7 +1178,7 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
     for (auto& chest : base) {
         for (const char* group : {"Cloth", "Leather", "Potions", "Raw food", "Arrows", "Spells"}) add(chest, group, 2);
     }
-    assign_groups(base, rules, names);
+    assign_groups(base, rules, names, automated);
     std::multiset<std::string> suggested;
     for (const auto& chest : base) suggested.insert(chest.suggested_name);
     CHECK((suggested == std::multiset<std::string>{"Ammunition", "Resources", "Supplies"}));
@@ -878,7 +1190,7 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
     add(base[0], "Weapon gems", 1);
     add(base[1], "Jewelry", 8);
     add(base[1], "Armor", 4);
-    assign_groups(base, rules, names);
+    assign_groups(base, rules, names, automated);
     CHECK(base[0].suggested_name == "Swords" || base[0].suggested_name == "Weapons");
     CHECK(base[1].suggested_name == "Equipment");
 
@@ -888,13 +1200,15 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
     base[0].groups = names.groups_in("Ore");
     add(base[0], "Ore", 3);
     auto alone = base;
-    assign_groups(alone, rules, names);
+    ChestOptions overwrite;
+    overwrite.rename_chests = true;
+    assign_groups(alone, rules, names, overwrite);
     CHECK(alone[0].assigned && alone[0].suggested_name == "Ore");
     add(base[0], "Cloth", 3);
-    assign_groups(base, rules, names);
+    assign_groups(base, rules, names, overwrite);
     CHECK(base[0].suggested_name == "Resources");
 
-    // Names of the player change nothing: the same plan as without them.
+    // With renaming enabled even a matching player label has no influence.
     std::vector<Chest> plain = {empty(1), empty(2), empty(3)};
     add(plain[0], "Cloth", 9);
     add(plain[0], "Ore", 2);
@@ -908,9 +1222,57 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         with_names[i].name = given[i];
         with_names[i].groups = names.groups_in(given[i]);
     }
-    const auto a = plan_base(plain, rules, names), b = plan_base(with_names, rules, names);
+    // Return one player chest to automatic sorting without entering a blank label.
+    auto released = plain;
+    released[0].name = "ecs auto";
+    const auto returned = plan_base(released, rules, names);
+    const auto updates = names_to_give(released, {});
+    CHECK(std::any_of(updates.begin(), updates.end(), [](const auto& r) {
+        return r.number == 0 && r.to != "ecs auto";
+    }));
+    for (const auto* label : {"ECS AUTO", "ecs auto", "Ecs Auto", "ecS AuTo"}) {
+        auto command = plain[0];
+        command.name = label;
+        CHECK(!command.protected_name({}));
+    }
+    for (const auto* label : {"AUTO", "ECS AUTO 2", "ecsauto", "My ECS AUTO", "ecs  auto", "ecs aut"}) {
+        auto player = plain[0];
+        player.name = label;
+        CHECK(player.protected_name({}));
+    }
+    auto without_labels = plain;
+    const auto keep_blank = plan_base(without_labels, rules, names);
+    CHECK(returned.moves.size() == keep_blank.moves.size());
+    for (size_t i = 0; i < released.size(); ++i) {
+        CHECK(released[i].groups == without_labels[i].groups);
+        CHECK(released[i].suggested_name == without_labels[i].suggested_name);
+    }
+    const auto a = plan_base(plain, rules, names, automated);
+    const auto b = plan_base(with_names, rules, names, automated);
+    CHECK(keep_blank.moves.size() == a.moves.size() && !names_to_give(without_labels, {}).empty());
+    for (size_t i = 0; i < plain.size(); ++i) CHECK(plain[i].groups == without_labels[i].groups);
     CHECK(a.moves.size() == b.moves.size() && !a.moves.empty());
     for (size_t i = 0; i < 3; ++i) CHECK(plain[i].groups == with_names[i].groups && plain[i].suggested_name == with_names[i].suggested_name);
+
+    CHECK(!names_to_give(with_names, overwrite).empty());
+    for (size_t i = 0; i < a.moves.size() && i < b.moves.size(); ++i) {
+        CHECK(a.moves[i].from == b.moves[i].from && a.moves[i].to == b.moves[i].to);
+        CHECK(a.moves[i].stack.item_id == b.moves[i].stack.item_id);
+    }
+
+    // With protection enabled, confirmed mod labels must behave like empty labels.
+    auto ours = with_names;
+    for (auto& c : ours) {
+        c.auto_named = true;
+        c.assigned = c.spare = false;
+        c.groups = names.groups_in(c.name);
+        c.suggested_name.clear();
+    }
+    const auto managed = plan_base(ours, rules, names);
+    CHECK(managed.moves.size() == a.moves.size());
+    CHECK(!names_to_give(ours, {}).empty());
+    for (size_t i = 0; i < ours.size(); ++i)
+        CHECK(ours[i].groups == plain[i].groups && ours[i].suggested_name == plain[i].suggested_name);
 
     // The same chest with the switches off.
     base[0].suggested_name.clear();
@@ -920,18 +1282,10 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
     base.push_back(empty(3));
     base[1].name = "My box";
     add(base[1], "Cloth", 2);
-    ChestOptions options;
-    options.rename_my_names = false;
     auto kept = base;
-    assign_groups(kept, rules, names, options);
-    CHECK(!kept[0].assigned && kept[0].groups.size() == 1);
-    CHECK(!kept[1].assigned && !kept[1].spare && kept[1].groups.empty());
-    CHECK(kept[2].suggested_name == "Cloth");
-    CHECK(plan_distribution(kept).moves.size() == 3);  // the cloth from "Ore", nothing from "My box"
-    options = {};
-    options.rename_chests = false;
-    assign_groups(base, rules, names, options);
-    for (const auto& chest : base) CHECK(chest.suggested_name == (chest.assigned ? chest.name : ""));
+    CHECK(plan_base(kept, rules, names).moves.empty());
+    CHECK(!kept[0].assigned && !kept[1].assigned);
+    CHECK(names_to_give(kept, {}).empty());
 
     // A protected "Ore" has room, but not for other resources: these must get
     // the second chest instead of being mixed with equipment.
@@ -943,11 +1297,9 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
              {"Cloth", 9}, {"Leather", 7}, {"Metal", 6}, {"Plants", 5}, {"Trophies", 3}, {"Jewelry", 12}, {"Tools", 8}, {"Armor", 1}}) {
         for (uint32_t i = 0; i < count; ++i) add(base[1 + i % 3], group, 1);
     }
-    options = {};
-    options.rename_my_names = false;
-    assign_groups(base, rules, names, options);
-    for (size_t i = 1; i < base.size(); ++i) CHECK(!base[i].suggested_name.empty());
-    CHECK(!base[0].assigned && plan_distribution(base).no_space.empty());
+    const auto protected_plan = plan_base(base, rules, names);
+    CHECK(!base[0].assigned && protected_plan.no_space.empty());
+    for (const auto& m : protected_plan.moves) CHECK(m.from != 0 && m.to != 0);
 
     // Weapons need two chests, so staves have their own. Tools lie among the
     // staves, but there is more room next to the rings and they go there.
@@ -957,7 +1309,7 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
     add(base[1], "Tools", 5);
     add(base[1], "Armor", 1);
     add(base[2], "Jewelry", 13);
-    assign_groups(base, rules, names, {}, balance);
+    assign_groups(base, rules, names, automated, balance);
     CHECK(base[0].suggested_name == "Swords");
     CHECK(base[1].suggested_name == "Staves");
     CHECK(base[2].suggested_name == "Equipment");
@@ -970,20 +1322,19 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
     add(base[1], "Staves", 22);
     add(base[2], "Jewelry", 13);
     add(base[2], "Tools", 3);
-    assign_groups(base, rules, names, {}, balance);
+    assign_groups(base, rules, names, automated, balance);
     const auto with_tools = plan_distribution(base);
     CHECK(with_tools.moves.size() == 3 && with_tools.no_space.empty());
     for (const auto& m : with_tools.moves) CHECK(m.from == 2 && m.to == 0);
 
-    // A chest the player named "Resources" takes resources of every kind.
+    // Even a recognized category on an empty chest must not attract items.
     base = {empty(1), empty(2)};
     base[0].name = "Resources";
     base[0].groups = names.groups_in(base[0].name);
     add(base[1], "Cloth", 2);
     add(base[1], "Potions", 6);
-    assign_groups(base, rules, names);
-    CHECK(base[1].suggested_name == "Potions");
-    CHECK(plan_distribution(base).moves.size() == 2);
+    CHECK(plan_base(base, rules, names).moves.empty());
+    for (const auto& rename : names_to_give(base, {})) CHECK(rename.number != 0);
 
     // A ring finds no room among the armor. A sword that lies there as well as
     // in the chest for weapons gives it its slot.
@@ -1015,6 +1366,79 @@ void test_layout_store(const Rules& rules) {
         raw[i].accepts_deposits = i < 2;
         raw[i].cells.resize(24);
     }
+    // A restart, different inventory ID, new settings and another chest
+    // must not invalidate a label. A player edit must revoke it permanently.
+    {
+        auto sample = raw;
+        auto& box = sample[0];
+        box.name = "Мідна руда";
+        auto folder = dir / "names";
+        LayoutStore store;
+        store.configure(folder, "rename_chests=1");
+        CHECK(!store.automatic_name(box));
+        CHECK(store.record_name(*box.position, box.cells.size(), box.name));
+        LayoutStore restart;
+        restart.configure(folder, "rename_chests=0");
+        box.id = 999;
+        CHECK(restart.automatic_name(box));
+        sample[1].name = box.name;
+        CHECK(!restart.automatic_name(sample[1]));
+        CHECK(LayoutStore::unique_position(sample, 0) == box.position);
+        sample[1].position = box.position;
+        CHECK(!LayoutStore::unique_position(sample, 0));
+        sample[1].position.reset();
+        CHECK(!LayoutStore::unique_position(sample, 1));
+        CHECK(!restart.automatic_name(sample[1]));
+        box.name_problem = "unreadable";
+        CHECK(!restart.automatic_name(box));
+        box.name_problem.clear();
+        CHECK(restart.automatic_name(box));
+        const auto saved = box.name;
+        box.name = "Запас";
+        CHECK(!restart.automatic_name(box));
+        box.name = saved;
+        CHECK(!restart.automatic_name(box));
+        CHECK(store.record_name(*box.position, box.cells.size(), saved));
+        box.name.clear();
+        CHECK(!restart.automatic_name(box));
+        CHECK(!store.automatic_name(box));  // revoked, not a mod-issued clear
+        box.name = saved;
+        CHECK(!restart.automatic_name(box));
+        CHECK(store.record_name(*box.position, box.cells.size(), saved));
+        box.cells.resize(16);
+        CHECK(!restart.automatic_name(box));
+        box.cells.resize(24);
+        CHECK(!restart.automatic_name(box));
+        CHECK(store.record_name(*box.position, box.cells.size(), saved));
+        // Replay the observed sequence: the sorter labels a chest, clears
+        // the label for mixed groups, then assigns another after a restart.
+        CHECK(restart.automatic_name(box));
+        CHECK(store.record_name(*box.position, box.cells.size(), ""));
+        box.name.clear();
+        box.name_id = 0;
+        LayoutStore reloaded;
+        reloaded.configure(folder, "stability=0");
+        CHECK(reloaded.automatic_name(box));
+        CHECK(reloaded.automatic_name(box));
+        CHECK(reloaded.record_name(*box.position, box.cells.size(), "Трофеї"));
+        box.name = "Трофеї";
+        box.name_id = 1632125781010566474ULL;
+        CHECK(restart.automatic_name(box));
+        CHECK(reloaded.record_name(*box.position, box.cells.size(), ""));
+        box.name = "Запас";
+        CHECK(!restart.automatic_name(box));
+        box.name.clear();
+        CHECK(!restart.automatic_name(box));
+        box.name = saved;
+        CHECK(!restart.automatic_name(box));
+        for (const auto& entry : fs::directory_iterator(folder)) {
+            CHECK(entry.path().extension() == ".name");
+            std::ofstream(entry.path(), std::ios::trunc) << "truncated";
+            CHECK(!restart.automatic_name(box));
+            fs::remove(entry.path());
+        }
+        fs::remove(folder);
+    }
     Layout roles;
     roles.roles[1] = {24, 0, {0, 1}};
     roles.roles[2] = {24, 123, {2}};
@@ -1044,6 +1468,18 @@ void test_layout_store(const Rules& rules) {
     CHECK(!seed.export_seed(raw, roles));
     raw[0].cells[0].stack.item_id = 100;
     raw[1].cells[3].stack.item_id = 200;
+    {
+        auto expanded = raw;
+        expanded[2].accepts_deposits = true;
+        const auto previous = next.restore(expanded, rules);
+        CHECK(previous.roles.size() == 3);
+        if (previous.roles.size() == 3) {
+            CHECK(previous.roles.at(1).item == 456);
+            CHECK(previous.roles.at(3).groups.empty() && previous.roles.at(3).slots == 24);
+        }
+        expanded[2].cells[0].stack.item_id = 300;
+        CHECK(next.restore(expanded, rules).roles.empty());
+    }
     CHECK(seed.export_seed(raw, roles));
     raw[1].cells[3].stack.amount = 12;
     std::swap(raw[1].cells[3], raw[1].cells[5]);
@@ -1215,6 +1651,34 @@ void test_real_transfer(uint8_t* module) {
     // And now it is back, slot by slot.
     CHECK(find_difference(before.chests, now()).empty());
 
+    // A whole-slot take feeds a nearly full player chest. Restore the
+    // remainder to the source, or route it to another chest in the same batch.
+    {
+        auto wood_part = chests[0].stacks[1];
+        CHECK(wood_part.item_id == kWood && wood_part.amount == 50);
+        wood_part.amount = 10;
+        Plan split;
+        split.moves.push_back({0, 1, wood_part, 50});
+        auto partial = make_steps(before.chests, split);
+        CHECK(partial.problem.empty() && partial.takes.size() == 1 && partial.puts.size() == 2);
+        const auto expected = after_steps(before.chests, partial);
+        CHECK(expected[0].cells[1].stack.amount == 40 && expected[1].cells[0].stack.amount == 50);
+        CHECK(transfer(watched, world.ecs(), world.action(), partial, Finish::kTakeBack).problem.empty());
+        CHECK(find_difference(expected, r.moved.chests).empty() && find_difference(before.chests, now()).empty());
+        wood_part.amount = 40;
+        split.moves.push_back({0, 2, wood_part});
+        const auto second_batch = make_steps(expected, Plan{{split.moves.back()}, {}});
+        CHECK(second_batch.problem.empty() && second_batch.takes.size() == 1);
+        partial = make_steps(before.chests, split);
+        CHECK(partial.problem.empty() && partial.takes.size() == 1 && partial.puts.size() == 2);
+        CHECK(transfer(watched, world.ecs(), world.action(), partial, Finish::kTakeBack).problem.empty());
+        CHECK(find_difference(after_steps(before.chests, partial), r.moved.chests).empty());
+        CHECK(find_difference(after_steps(expected, second_batch), r.moved.chests).empty());
+        CHECK(count_items(before.chests) == count_items(r.moved.chests));
+        CHECK(find_difference(before.chests, now()).empty());
+        split.moves[0].source_amount = 49;
+        CHECK(!make_steps(before.chests, split).problem.empty());
+    }
     // A step that cannot work: all steps before it are taken back.
     auto broken = steps;
     broken.puts.back() = broken.puts.front();
@@ -1542,7 +2006,7 @@ void test_real_game(const char* path, const Rules& rules, const std::string& csv
 }
 
 // CSV from tools/dump_items.py: item_id,category,name
-void classify(const Rules& rules, const char* path) {
+void classify(const Rules& rules, const char* path, bool catalog) {
     std::ifstream file(path);
     std::string line;
     std::getline(file, line);
@@ -1550,7 +2014,14 @@ void classify(const Rules& rules, const char* path) {
         const auto a = line.find(','), b = line.find(',', a + 1);
         if (b == line.npos) continue;
         const auto name = line.substr(b + 1);
-        const auto place = rules.place(name, static_cast<uint8_t>(std::stoi(line.substr(a + 1))));
+        const auto type = static_cast<uint8_t>(std::stoi(line.substr(a + 1)));
+        const auto place = rules.place(name, type);
+        if (catalog) {
+            const auto label = [&](uint32_t id) { return id == kNoGroup ? std::string{} : std::string(rules.group_name(id)); };
+            std::printf("%s\t%s\t%s\t%s\n", name.c_str(), label(rules.category(place.group)).c_str(),
+                        label(place.group).c_str(), label(rules.subgroup(name, type, place.group)).c_str());
+            continue;
+        }
         std::printf("%s\t%s\n", std::string(rules.group_name(place.group)).c_str(), name.c_str());
     }
 }
@@ -1562,8 +2033,8 @@ int main(int argc, char** argv) {
     const auto ini = read_file(argv[1]);
     const auto rules = Rules::parse(ini);
     const auto csv = read_file((std::filesystem::path(argv[1]).parent_path() / "chest-names.csv").string().c_str());
-    if (argc == 4 && std::string(argv[2]) == "--classify") {
-        classify(rules, argv[3]);
+    if (argc == 4 && (std::string(argv[2]) == "--classify" || std::string(argv[2]) == "--catalog")) {
+        classify(rules, argv[3], std::string(argv[2]) == "--catalog");
         return 0;
     }
     RawChest saved;

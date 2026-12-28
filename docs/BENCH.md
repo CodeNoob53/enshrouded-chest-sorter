@@ -36,7 +36,7 @@ Use data from the same game build. The snapshot records the base after the game
 sorts the opened chest and before the mod tidies the rest. It preserves slot
 positions, quantities, deposit flags and whether a stack has its own instance.
 The bench creates new entity IDs and does not reproduce equipment stats.
-It simulates transfers even with `move_items = 0`. A snapshot is not a save backup.
+Snapshots omit label ownership. Replay treats all labels as player labels when `rename_chests = 0`. A snapshot is not a save backup.
 
 ## Testing restarts
 
@@ -94,3 +94,11 @@ After every press the bench compares all items with the start. If one is lost
 or doubled, it prints `BROKEN` and fails.
 
 It does not show what only the running game can: saving, the screen, multiplayer.
+
+## Compare item classifications
+
+Run `sorter_tests config/chest-sorter.ini --catalog items.csv` with a local
+item export (header followed by ID, numeric game category and internal name).
+Each tab-separated output row contains the internal name, category, group
+and subgroup. Empty fields mean that level has no match. Run the same export
+against both INI files to check for unintended changes in rule priority.

@@ -31,6 +31,12 @@ namespace fs = std::filesystem;
 
 // Recursive: sorting a chest from inside of distribute comes back to sort_replacement.
 std::recursive_mutex g_mutex;
+// Only the follow-up sorts of confirmed magic chests use the grouping rules.
+thread_local bool g_magic_sort = false;
+struct MagicSortScope {
+    bool previous = std::exchange(g_magic_sort, true);
+    ~MagicSortScope() { g_magic_sort = previous; }
+};
 fs::path g_directory;
 fs::file_time_type g_config_time{};
 Rules g_rules;
@@ -95,9 +101,12 @@ void reload_rules_if_changed() {
 }
 
 void sort_replacement(ItemStack* begin, ItemStack* end, bool) noexcept {
+    if (!g_magic_sort) {
+        sort_like_game(begin, end);
+        return;
+    }
     try {
         const std::lock_guard lock(g_mutex);
-        reload_rules_if_changed();
         if (!g_names_checked && begin != end) {
             g_names_checked = true;
             log(debug_name(begin->info).empty()
@@ -163,7 +172,12 @@ void rename_later(const BaseSnapshot& snapshot, const std::vector<Chest>& chests
     g_ukrainian = ukrainian;
     auto pending = names_to_give(chests, g_options);
     std::erase_if(pending, [&](const Rename& r) { return !snapshot.chests[r.number].name_problem.empty(); });
-    for (auto& r : pending) r.expected_id = snapshot.chests[r.number].name_id.value_or(0);
+    for (auto& r : pending) {
+        const auto& raw = snapshot.chests[r.number];
+        r.expected_id = raw.name_id.value_or(0);
+        r.position = LayoutStore::unique_position(snapshot.chests, r.number);
+        r.capacity = raw.cells.size();
+    }
     if (g_options.log_plan && moved && !pending.empty()) log("Deferring chest names for one server tick after transfer");
     g_waiting.put(snapshot.state, std::move(pending), WaitingNames::Clock::now(), moved);
 }
@@ -174,6 +188,10 @@ void rename_now(void* server) {
     if (reason.empty() && renames.empty()) return;
     const std::lock_guard lock(g_mutex);
     auto result = reason.empty() ? rename_chests(g_rename, server, renames) : Renaming{reason};
+    for (const auto& r : result.done) {
+        if (!r.position || !g_store.record_name(*r.position, r.capacity, r.to))
+            log("Could not record automatic label for chest #" + std::to_string(r.chest));
+    }
     if (g_options.log_plan && result.superseded)
         log("Skipped names changed since planning: " + std::to_string(result.superseded));
     if (g_options.log_plan && !result.done.empty()) log(report_names(result.done, g_ukrainian));
@@ -224,7 +242,7 @@ void distribute_items(void* ecs, const uint8_t* action) {
     for (const auto& raw : snapshot.chests) {
         if (!raw.name_problem.empty()) {
             log("Chest #" + std::to_string(raw.id) + ": " + raw.name_problem);
-            if (!g_options.rename_my_names) return;  // unreadable may be a protected custom name
+            return;  // An unreadable name might be a player label.
         }
         if (g_options.log_plan && raw.accepts_deposits && raw.position) {
             const auto& pos = *raw.position;
@@ -239,14 +257,25 @@ void distribute_items(void* ecs, const uint8_t* action) {
         file.close();
         if (!file) log("Cannot write chest-sorter.snapshot");
     }
-    if (g_options.move_items && g_can_transfer) {
-        if (const auto problem = tidy_chests(g_game, ecs, action, snapshot.chests, g_rules); !problem.empty()) {
-            stop_moving(problem, ukrainian);
-            return;
-        }
+    if (!g_can_transfer || g_rules.size() == 0) return;
+    const MagicSortScope magic_sort;
+    if (const auto problem = tidy_chests(g_game, ecs, action, snapshot.chests, g_rules); !problem.empty()) {
+        stop_moving(problem, ukrainian);
+        return;
     }
     auto chests = make_chests(snapshot.chests, g_rules, names, game_text);
-    const bool persist = g_options.assign && g_options.rename_my_names && g_balance.stability > 0;
+    for (size_t i = 0; i < chests.size(); ++i) {
+        const auto& raw = snapshot.chests[i];
+        chests[i].auto_named = LayoutStore::unique_position(snapshot.chests, i) && g_store.automatic_name(raw);
+        if (g_options.log_plan && raw.accepts_deposits) {
+            const auto label = chests[i].auto_command() ? "ECS AUTO" :
+                               chests[i].auto_named ? (raw.name.empty() ? "mod (cleared)" : "mod") :
+                               !raw.name_problem.empty() ? "unreadable" :
+                               raw.name.empty() ? "unnamed" : "player or unknown";
+            log("Chest #" + std::to_string(raw.id) + " label: " + label);
+        }
+    }
+    const bool persist = g_options.assign && g_balance.stability > 0;
     if (persist) {
         decltype(g_positions) positions;
         for (const auto& c : snapshot.chests)
@@ -259,25 +288,19 @@ void distribute_items(void* ecs, const uint8_t* action) {
         }
     }
     const auto plan = plan_base(chests, g_rules, names, g_options, g_balance, g_layout);
-    if (g_options.move_items) {
-        // A name tells what lies in the chest, so it is given only after moving.
-        if (move_items(ecs, action, snapshot.chests, chests, plan, names, ukrainian)) {
-            if (persist) {
-                Layout current;
-                current.remember(chests);
-                if (!g_layout_saved || current.roles != g_layout.roles) {
-                    g_layout = std::move(current);
-                    g_layout_saved = g_store.save(snapshot.chests, g_layout);
-                    if (g_options.log_plan)
-                        log(g_layout_saved ? "Chest layout saved" : "Could not save chest layout. Keeping it in memory only.");
-                }
+    // A name tells what lies in the chest, so it is given only after moving.
+    if (move_items(ecs, action, snapshot.chests, chests, plan, names, ukrainian)) {
+        if (persist) {
+            Layout current;
+            current.remember(chests);
+            if (!g_layout_saved || current.roles != g_layout.roles) {
+                g_layout = std::move(current);
+                g_layout_saved = g_store.save(snapshot.chests, g_layout);
+                if (g_options.log_plan)
+                    log(g_layout_saved ? "Chest layout saved" : "Could not save chest layout. Keeping it in memory only.");
             }
-            rename_later(snapshot, chests, ukrainian, !plan.moves.empty());
         }
-    } else {
-        log(report(chests, plan, names, ukrainian, false));
-        log(ukrainian ? "Нічого не перенесено: у chest-sorter.ini стоїть move_items = 0"
-                      : "Nothing was moved: move_items is 0 in chest-sorter.ini");
+        rename_later(snapshot, chests, ukrainian, !plan.moves.empty());
     }
 }
 
@@ -286,7 +309,7 @@ void sort_inventory_replacement(void* ecs, void* action) noexcept {
     try {
         const std::lock_guard lock(g_mutex);
         reload_rules_if_changed();
-        if (g_options.log_plan || g_options.move_items) distribute_items(ecs, static_cast<const uint8_t*>(action));
+        distribute_items(ecs, static_cast<const uint8_t*>(action));
     } catch (const std::exception&) {
         // The opened inventory is already sorted, a transaction is never left open.
     }

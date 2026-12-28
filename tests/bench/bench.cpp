@@ -662,7 +662,7 @@ int main(int argc, char** argv) {
     const bool replay = bases_path.extension() == ".snapshot" || bases_ini.starts_with("chest-sorter-");
     LayoutStore store;
     if (!layout_dir.empty()) {
-        if (!replay || !tries.empty() || !setups.front().options.assign || !setups.front().options.rename_my_names ||
+        if (!replay || !tries.empty() || !setups.front().options.assign ||
             setups.front().balance.stability <= 0) fail("--layout-dir needs a snapshot and automatic layout reuse without --try");
         store.configure(layout_dir / "bench-layouts", ini);
         bench.store = &store;

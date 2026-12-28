@@ -34,6 +34,14 @@ struct Chest {
     bool assigned = false;  // the groups were chosen by assign_groups
     bool spare = false;     // no group was left for it, so it only gives
 
+    bool auto_named = false;  // last successful mod write still matches this chest
+
+    bool auto_command() const;
+
+    bool protected_name(const ChestOptions& options) const {
+        return !options.rename_chests && !auto_named && !name.empty() && !auto_command();
+    }
+
     bool takes_part() const { return accepts_deposits && !groups.empty(); }
     bool gives() const { return takes_part() || spare; }
 };
@@ -41,6 +49,9 @@ struct Chest {
 struct Move {
     size_t from, to;  // indices of chests
     ChestStack stack;
+    // For priority deposits, validate the amount left before this part.
+    // Zero means an ordinary whole-stack move.
+    uint32_t source_amount = 0;
 };
 
 struct Plan {
@@ -54,10 +65,8 @@ struct Plan {
 // what is left of it stays with the group. A group that needs several chests is
 // divided by subgroups. If there are more groups than chests, small groups share
 // one, if possible with groups of the same category. Such a chest is named after
-// the category, and a chest without a common category gets no name. The name a
-// chest has now does not matter: it is a chest like any other. Only with
-// rename_my_names off the names count: such a chest takes what its name says, or
-// is left alone if the name is not a group.
+// the category, and a chest without a common category gets no name.
+// Protected chests are handled separately by plan_base, before assignment.
 void assign_groups(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names,
                    const ChestOptions& options = {}, const Balance& balance = {});
 
@@ -77,6 +86,7 @@ struct Layout {
 
 // Both together, and such that sorting once more moves nothing or as little as
 // possible: what lies where has an influence on what a chest is chosen for.
-// Without options.assign the chests keep the groups they have.
+// Player chests receive matching stacks first, never give, and are excluded
+// from automatic planning. Without assign only this first step is performed.
 Plan plan_base(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names, const ChestOptions& options = {},
                const Balance& balance = {}, const Layout& previous = {});

@@ -102,6 +102,9 @@ Sparkworks,0xF05F006C,Sparkworks,
 Wall decorations,0xBD6A466D,Wall decorations,
 Animal bait,,Animal bait,Приманки для тварин
 Animal food,,Animal food,Корм
+Feeders,,Feeders,Годівниці та миски
+Animal beds,,Animal beds,Лежанки
+Animals,,Animals,Тварини
 Costumes,0xDC789036,Costumes,
 Wards,0xA7E2A50C,Wards,
 Musical instruments,,Musical instruments,Музичні інструменти
@@ -109,5 +112,46 @@ Fireworks,,Fireworks,Феєрверки
 Equipment,0x4A0581F7,Equipment,
 Ammunition,0x28460C1E,Ammunition,
 Supplies,0x4A388F8A,Supplies,
+Animal care,,Animal care,Догляд за тваринами
 Resources,0x04A39A40,Resources,
 Construction,0xEFDEB451,Construction,
+Dyes,,Dyes,Барвники
+Station parts,,Station parts,Компоненти верстаків
+Crafting stations,,Crafting stations,Верстаки
+Production stations,,Production stations,Виробничі станції
+Special arrows,,Special arrows,Спеціальні стріли
+Summoning,,Summoning,Виклик
+Special spells,,Special spells,Особливі закляття
+Support spells,,Support spells,Допоміжні закляття
+Pickaxes,,Pickaxes,Кирки
+Woodcutting axes,,Woodcutting axes,Рубальні сокири
+Fishing rods,,Fishing rods,Вудки
+Gliders,,Gliders,Планери
+Grappling hooks,,Grappling hooks,Зачіпні гаки
+Keys and lockpicks,,Keys and lockpicks,Ключі та відмички
+Torches,,Torches,Смолоскипи
+Backpacks,,Backpacks,Рюкзаки
+Flasks,,Flasks,Фляги
+Mushrooms,,Mushrooms,Гриби
+Skewers,,Skewers,Сирі шашлики
+Coffee,,Coffee,Кава
+Ectoplasm,,Ectoplasm,Ектоплазма
+Tree seedlings,,Tree seedlings,Саджанці дерев
+Fruit seedlings,,Fruit seedlings,Саджанці фруктів
+Vegetable seedlings,,Vegetable seedlings,Розсада овочів
+Mushroom seedlings,,Mushroom seedlings,Міцелій для посадки
+Grain seedlings,,Grain seedlings,Зернові культури
+Herb seedlings,,Herb seedlings,Саджанці трав
+Roof blocks,,Roof blocks,Покрівельні блоки
+Secret doors,,Secret doors,Потаємні двері
+Displays,,Displays,Вітрини для колекцій
+Tableware,,Tableware,Посуд
+Hearths,,Hearths,Вогнища
+Bathroom,,Bathroom,Лазня
+Rugs and cushions,,Rugs and cushions,Килими та подушки
+Books,,Books,Книги
+Partitions,,Partitions,Перегородки
+Cemetery,,Cemetery,Цвинтар
+Scaffolding,,Scaffolding,Риштування
+Jump pads,,Jump pads,Батути
+Clutter,,Clutter,Безлад

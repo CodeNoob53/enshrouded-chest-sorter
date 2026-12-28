@@ -19,14 +19,12 @@ How the game sorts and where the mod steps in.
 ```mermaid
 flowchart LR
     press([Sort is pressed]) --> game[sortInventory of the game]
-    game --> order[Mod: order the stacks by groups]
-    order --> game
     game --> magic{Magic chest of a base?}
     magic -- no --> done([Done])
     magic -- yes --> read[Mod: read all magic chests]
-    read --> plan[Mod: plan] --> on{move_items = 1?}
-    on -- no --> log[(chest-sorter.log)]
-    on -- yes --> move[Game: transactions of the mod] --> check[Mod: count everything again] --> log
+    read --> tidy[Group stacks in eligible chests]
+    tidy --> fill[Fill player chests] --> plan[Plan remaining items]
+    plan --> move[Game transactions] --> check[Verify counts and slots]
 ```
 
 ## The game
@@ -69,7 +67,8 @@ the field, then a 32-bit length. It holds names like `Material_T4_Iron_Bar`.
    required, otherwise nothing is patched.
 3. The first 14 bytes of the routine become a jump to the replacement. The
    original is replaced completely, so no trampoline is needed.
-4. The replacement orders stacks by group, subgroup, pattern, tier, name, id and amount.
+4. The first sort uses the game order. Only follow-up calls for confirmed
+   magic chests group stacks by group, subgroup, pattern, tier, name, id and amount.
    Stacks of one item always stay adjacent because the game merges neighbours.
 
 If the rules are missing or sorting fails, the game's own order is used.
@@ -109,7 +108,26 @@ only reads memory and calls lookups that change nothing.
 Every function is found by signature, and all of them must match, otherwise the
 log is off. Reads are guarded, so a wrong pointer ends in a message in the log.
 
+### Named chests
+
+With `rename_chests = 0` a player-labeled chest is a destination only. It can
+receive more of item IDs already present, regardless of the label text.
+The planner simulates those deposits first, then assigns the remaining
+items among unnamed and mod-labeled chests if `assign` is enabled. With `rename_chests = 1`
+all eligible chests go straight to automatic assignment and relabeling.
+
+After a confirmed rename, the plugin stores a `.name` record for the unique
+position, capacity and exact label, independent of layout stability. A zero-length
+label records a confirmed automatic clear. The separate `revoked` marker
+never matches a label, even an empty one. A readable
+change or deletion invalidates that record. Missing or ambiguous matches
+default to player ownership for nonempty labels.
 ## Moving items
+
+Priority deposits record the remaining quantity before each split. The game
+takes a whole source slot once per transaction. The transaction writes any
+unallocated quantity back to the same slot, then fills destinations. When
+a batch ends mid-stack, the next batch validates the remaining count again.
 
 Items are moved by the inventory transactions of the game: construct, begin, take,
 put, then commit or discard, and destroy. All of them are found by signature. If one

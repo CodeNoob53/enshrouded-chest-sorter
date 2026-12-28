@@ -174,11 +174,11 @@ std::string find_rename_api(uint8_t* module, const GameApi& game, RenameApi& api
 
 std::vector<Rename> names_to_give(const std::vector<Chest>& chests, const ChestOptions& options) {
     std::vector<Rename> renames;
-    if (!options.rename_chests) return renames;
+    if (!options.assign) return renames;
     for (size_t i = 0; i < chests.size(); ++i) {
         const auto& chest = chests[i];
         if (!chest.accepts_deposits || !(chest.assigned || chest.spare)) continue;
-        if (!options.rename_my_names && !chest.name.empty()) continue;
+        if (chest.protected_name(options)) continue;
         auto name = fitting(chest.suggested_name);
         if (name != chest.name) renames.push_back({i, chest.id, chest.name, std::move(name)});
     }

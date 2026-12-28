@@ -5,6 +5,39 @@ project follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed
+
+- Return overflow stacks from shared chests when space opens in a dedicated
+  chest, even if the saved layout accepts the group in both places.
+- Use the final distribution to resolve duplicate chest names. A chest
+  regains its short name in the same sort that makes the name unique.
+
+### Added
+
+- Split mixed chests into available empty chests after top-ups and overflow.
+  Reuse an existing layout when adding empty, unnamed chests to a matching base.
+
+### Changed
+
+- Group workstations with their components, keep dyes with resources and
+  put secret doors with furniture. Add more precise labels for tools,
+  spells, seedlings, cooking ingredients and furnishings.
+- Separate animal husbandry from food and supplies. Keep fishing bait,
+  taming bait, feed, pet bowls and animal beds with animals. When upgrading
+  a custom INI, update the groups, subgroups, categories and affinities.
+- Sorting a magic chest now distributes items immediately. The old `move_items`
+  setting is ignored, including on upgrades. Ordinary chests and backpacks use
+  the game’s sort order.
+- Keep track of chests when the sorter clears its own label for mixed items.
+- Name a chest `ECS AUTO` to return it to automatic sorting. Letter case does not matter.
+- Use `rename_chests` as the only naming switch. The new default (0)
+  protects player labels and tops up those chests by matching item ID.
+  The sorter remembers its own labels across restarts and updates them. Stacks
+  split to fill available space before distributing any surplus.
+- Set `rename_chests = 1` for automatic placement and labeling across all
+  eligible chests. Check older INI files before sorting. They shipped
+  with this setting enabled. The old `rename_my_names` key is ignored.
+
 ## [0.6.1] - 2026-12-27
 
 ### Changed
