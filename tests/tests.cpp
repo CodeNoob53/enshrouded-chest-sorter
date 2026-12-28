@@ -1048,6 +1048,45 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
             CHECK(deposit.moves.front().from == 0 && deposit.moves.front().to == 1);
         }
     }
+    // Withdrawal leaves enough room to bring overflow home, even though
+    // the saved layout still accepts the group in both chests.
+    for (const auto* label : {"Jewelry", "Ore"}) {
+        std::vector<Chest> boxes{empty(1), empty(2)};
+        add(boxes[0], label, 13);
+        add(boxes[1], "Weapons", 11);
+        add(boxes[1], "Weapon gems", 4);
+        add(boxes[1], label, 4);
+        boxes[0].groups = names.groups_in(label);
+        boxes[1].groups = names.groups_in("Weapons, Weapon gems");
+        const auto group = boxes[0].groups.front();
+        boxes[1].groups.push_back(group);
+        Layout prior;
+        prior.remember(boxes);
+        auto tight = boxes;
+        add(tight[0], label, 9);
+        const auto partial = plan_base(tight, rules, names, {}, balance, prior);
+        CHECK(partial.moves.size() == 2 && partial.no_space.empty());
+        for (const auto& m : partial.moves)
+            CHECK(m.from == 1 && m.to == 0 && m.stack.group == group);
+        CHECK(std::find(tight[1].groups.begin(), tight[1].groups.end(), group) != tight[1].groups.end());
+        Layout filled;
+        filled.remember(tight);
+        tight[0].stacks.insert(tight[0].stacks.end(), tight[1].stacks.begin() + 15, tight[1].stacks.begin() + 17);
+        tight[1].stacks.erase(tight[1].stacks.begin() + 15, tight[1].stacks.begin() + 17);
+        const auto again = plan_base(tight, rules, names, {}, balance, filled);
+        CHECK(again.moves.empty() && again.no_space.empty());
+
+        const auto back = plan_base(boxes, rules, names, {}, balance, prior);
+        CHECK(back.moves.size() == 4 && back.no_space.empty());
+        for (const auto& m : back.moves)
+            CHECK(m.from == 1 && m.to == 0 && m.stack.group == group);
+        CHECK(std::find(boxes[1].groups.begin(), boxes[1].groups.end(), group) == boxes[1].groups.end());
+        CHECK(boxes[1].suggested_name.find(label) == std::string::npos);
+        prior.remember(boxes);
+        boxes[0].stacks.insert(boxes[0].stacks.end(), boxes[1].stacks.begin() + 15, boxes[1].stacks.end());
+        boxes[1].stacks.resize(15);
+        CHECK(plan_base(boxes, rules, names, {}, balance, prior).moves.empty());
+    }
     // When jewelry fills its chest, only armor needs to go. Prefer the
     // equipment chest over a mixed chest that also contains tools.
     {
