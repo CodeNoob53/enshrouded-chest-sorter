@@ -78,6 +78,11 @@ position, capacity and label.
 
 ### Diagnostics
 
+Only `dev` builds write logs and chest snapshots. Public releases,
+including `alpha`, `beta` and `rc`, ignore both settings and leave
+existing diagnostics untouched. All builds still remember chest layouts
+and labels assigned by the sorter.
+
 - `log_plan = 1` logs transfers, name changes, chest coordinates and capacity
   problems in `plugins/chest-sorter.log`. At `0` status messages and errors
   are still logged.
@@ -141,8 +146,10 @@ Subgroup rules run within the selected parent group. Their order controls
 the order inside that group. For example, move the `Logs` line above `Twigs`
 to put logs before twigs within `Wood`.
 
-In magic chests, variants with the same name and level within a subgroup
-sit together, rarest first. The sorter checks each copy separately, even
+In magic chests, items with the same name within a subgroup sit together,
+rarest first. Higher levels come first when rarities match. For example,
+a legendary level 5 staff comes before an epic level 7 staff of the same
+name. The sorter checks each copy separately, even
 when two copies share an item ID. If instance details are unavailable, it
 uses the rarity from the game catalog.
 

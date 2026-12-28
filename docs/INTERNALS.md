@@ -69,19 +69,21 @@ the field, then a 32-bit length. It holds names like `Material_T4_Iron_Bar`.
    original is replaced completely, so no trampoline is needed.
 4. The first sort uses the game order. Only follow-up calls for confirmed
    magic chests group stacks by group, subgroup, pattern, tier, name, id and amount.
-   Variants with the same group, subgroup, name GUID, tier, explicit level
-   suffix and instance level form a block at the first variant's position.
-   Within the block, rarity decreases. Equal rarities retain the previous
-   order, keeping mergeable stacks adjacent. Missing GUIDs use internal names.
+   Within each group and subgroup, items sharing a name GUID form a block
+   at the first variant's position. The sorter compares rarity first, then
+   level, both descending. Exact ties retain the previous order, keeping
+   mergeable stacks adjacent. Missing GUIDs use exact internal names.
 
-The sorter copies the UI rarity and level from the 20-byte
-`keen::ecs::ItemState` component of each item entity (offsets `0x10` and
-`0x11`). It verifies the inventory, slot, item ID, rarity range and nonzero
-level. The same per-sort lookup is used to detect unsorted chests and to
-order stacks after transfers. Unavailable values fall back to `ItemInfo`
-rarity and stay separate from known levels. With `log_plan`, duplicate
-item IDs show their slot, level and rarity (0–4) after tidying, before
-transfers. A question mark means the instance values were unavailable.
+The sorter copies rarity and level from the 20-byte `keen::ecs::ItemState`
+component of each item entity (offsets `0x10` and `0x11`). It verifies the
+inventory, slot, item ID and rarity range. Level zero is valid only if
+both bounds of `ItemInfo.itemLevelRange` at `0x678` are zero. Missing
+instance data falls back to catalog rarity and a fixed level if known.
+
+After transfers, the sorter checks actual slot order and retries only
+out-of-order chests once, without repeating transfers. In `dev` builds
+with `log_plan`, the final report shows slots, levels and rarities (0–4)
+for duplicate IDs and flags missing instance data with a question mark.
 
 If the rules are missing or sorting fails, the game's own order is used.
 

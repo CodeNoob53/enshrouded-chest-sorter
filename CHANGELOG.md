@@ -7,6 +7,8 @@ project follows [Semantic Versioning](https://semver.org).
 
 ### Fixed
 
+- Write logs and chest snapshots only in development builds. Public releases
+  and previews leave existing diagnostic files untouched.
 - Return overflow stacks from shared chests when space opens in a dedicated
   chest, even if the saved layout accepts the group in both places.
 - Use the final distribution to resolve duplicate chest names. A chest
@@ -14,8 +16,9 @@ project follows [Semantic Versioning](https://semver.org).
 
 ### Added
 
-- Keep same-name, same-level items together in magic chests, rarest first.
-  Read each copy’s rarity even when several copies share one item ID.
+- Keep same-name items together in magic chests, rarest first, then highest
+  level. Read each copy’s rarity even when several copies share one item ID.
+  Verify the final slot order and retry affected chests once if needed.
 - Split mixed chests into available empty chests after top-ups and overflow.
   Reuse an existing layout when adding empty, unnamed chests to a matching base.
 
