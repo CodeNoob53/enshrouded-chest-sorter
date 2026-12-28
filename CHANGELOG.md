@@ -5,6 +5,11 @@ project follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+
+- Split mixed chests into available empty chests after top-ups and overflow.
+  Reuse an existing layout when adding empty, unnamed chests to a matching base.
+
 ### Changed
 
 - Sorting a magic chest now distributes items immediately. The old `move_items`

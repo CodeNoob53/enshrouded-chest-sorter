@@ -231,8 +231,9 @@ chests by exact coordinates and capacity. Names, list order and temporary
 IDs can change. Identical arrangements at identical coordinates share a
 file even in different worlds.
 
-A changed set of chests, a damaged file or different `chest-sorter.ini`
-contents trigger a fresh plan. Missing or duplicate positions limit reuse
+When you add empty, unnamed chests, the sorter can reuse the saved layout
+if the rest of the base still matches. A missing match, damaged file or
+different `chest-sorter.ini` contents trigger a fresh plan. Missing or duplicate positions limit reuse
 to memory. To reset assignments, close the game and move only the `.layout` files
 outside `plugins`.
 
@@ -243,6 +244,17 @@ overflow into a related chest or a spare one.
 A trial must fit everything and save moves. A trial with no transfers wins
 immediately. Otherwise, saved moves times `stability` must reach
 `same_category`. Set `stability = 0` to always plan from scratch.
+
+### When the sorter uses a spare chest
+
+After top-ups and overflow, the sorter can move one whole group from a
+mixed chest to an empty one. For example, with 12 stacks of potions and
+5 stacks of food, only the 5 food stacks move. No other chest needs to
+make room.
+
+The sorter prefers splits that leave one group in each chest. Next it
+separates groups with lower `[affinity]` and breaks ties by moving fewer
+stacks. It skips groups that do not fit or already span multiple chests.
 
 ## Names and translations
 
