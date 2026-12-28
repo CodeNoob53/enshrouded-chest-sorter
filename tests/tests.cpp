@@ -874,6 +874,61 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         CHECK(plan.moves.size() == 1 && plan.moves[0].stack.amount == 10);
     }
     const auto automated = read_chest_options("[chests]\nrename_chests=1\n");
+    // An established layout with one spare: split the cheaper half of a
+    // mixed chest, preserve a closer pair and leave player chests alone.
+    {
+        std::vector<Chest> boxes{empty(1), empty(2), empty(3), empty(4), empty(5)};
+        add(boxes[0], "Potions", 12);
+        add(boxes[0], "Cooked food", 5);
+        add(boxes[1], "Ore", 10);
+        add(boxes[1], "Metal", 3);
+        boxes[0].groups = names.groups_in("Potions, Cooked food");
+        boxes[1].groups = names.groups_in("Ore, Metal");
+        boxes[3].name = "Personal";
+        boxes[4].accepts_deposits = false;
+        Layout previous;
+        previous.remember(boxes);
+        auto original = boxes;
+        const auto split = plan_base(boxes, rules, names, {}, balance, previous);
+        CHECK(split.no_space.empty() && split.moves.size() == 5);
+        for (const auto& m : split.moves)
+            CHECK(m.from == 0 && m.to == 2 && m.stack.group == names.groups_in("Cooked food").at(0));
+        CHECK(boxes[0].suggested_name == "Potions" && boxes[2].suggested_name == "Cooked food");
+        CHECK(boxes[1].groups == original[1].groups && !boxes[3].assigned && !boxes[4].assigned);
+        previous.remember(boxes);
+        boxes[2].stacks.assign(boxes[0].stacks.begin() + 12, boxes[0].stacks.end());
+        boxes[0].stacks.resize(12);
+        std::swap(boxes[0], boxes[2]);
+        CHECK(plan_base(boxes, rules, names, {}, balance, previous).moves.empty());
+
+        // Two spares, one small. Move a whole group into each, never a fraction.
+        original[2].slots = 3;
+        original.push_back(empty(6));
+        auto small = original;
+        small.back().slots = 2;
+        small[2].slots = 2;
+        previous.remember(small);
+        CHECK(plan_base(small, rules, names, {}, balance, previous).moves.empty());
+        previous.remember(original);
+        const auto two = plan_base(original, rules, names, {}, balance, previous);
+        CHECK(two.moves.size() == 8 && two.no_space.empty());
+        for (const auto& m : two.moves)
+            CHECK((m.from == 1 && m.to == 2) || (m.from == 0 && m.to == 5));
+    }
+    // A protected empty chest and a chest with deposits disabled must
+    // never be chosen, even when both have enough room for a whole group.
+    {
+        std::vector<Chest> boxes{empty(1), empty(2), empty(3)};
+        boxes[0].groups = names.groups_in("Potions, Cooked food");
+        add(boxes[0], "Potions", 12);
+        add(boxes[0], "Cooked food", 5);
+        boxes[1].name = "Personal";
+        boxes[2].accepts_deposits = false;
+        Layout previous;
+        previous.remember(boxes);
+        CHECK(plan_base(boxes, rules, names, {}, balance, previous).moves.empty());
+        CHECK(!boxes[1].assigned && !boxes[2].assigned);
+    }
     // A deposit in a different chest must not reshuffle two established pairs.
     {
         auto ore = names.groups_in("Ore").at(0);
@@ -1287,6 +1342,18 @@ void test_layout_store(const Rules& rules) {
     CHECK(!seed.export_seed(raw, roles));
     raw[0].cells[0].stack.item_id = 100;
     raw[1].cells[3].stack.item_id = 200;
+    {
+        auto expanded = raw;
+        expanded[2].accepts_deposits = true;
+        const auto previous = next.restore(expanded, rules);
+        CHECK(previous.roles.size() == 3);
+        if (previous.roles.size() == 3) {
+            CHECK(previous.roles.at(1).item == 456);
+            CHECK(previous.roles.at(3).groups.empty() && previous.roles.at(3).slots == 24);
+        }
+        expanded[2].cells[0].stack.item_id = 300;
+        CHECK(next.restore(expanded, rules).roles.empty());
+    }
     CHECK(seed.export_seed(raw, roles));
     raw[1].cells[3].stack.amount = 12;
     std::swap(raw[1].cells[3], raw[1].cells[5]);
