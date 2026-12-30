@@ -24,6 +24,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "base_chests.h"
@@ -34,6 +35,7 @@
 #include "ini.h"
 #include "plan.h"
 #include "layout_store.h"
+#include "metrics.h"
 #include "report.h"
 #include "scan.h"
 #include "sorter.h"
@@ -187,7 +189,7 @@ Base make_base(const std::string& ini, const std::string& title, const fs::path&
                const ChestNames& names, const std::vector<Item>& items, uint32_t variant) {
     Base base{title, title, {}};
     uint32_t low = 0, high = 9, fill = 80, seed = 1;
-    bool each = false;
+    bool each = false, exact = false;
     std::vector<std::string> chest_names;
     std::vector<std::pair<uint32_t, uint32_t>> shares;
     for_each_entry(ini, "[" + title + "]", [&](std::string_view key, std::string_view value) {
@@ -210,6 +212,8 @@ Base make_base(const std::string& ini, const std::string& title, const fs::path&
             fill = static_cast<uint32_t>(std::stoul(text));
         } else if (key == "seed") {
             seed = static_cast<uint32_t>(std::stoul(text));
+        } else if (key == "exact") {
+            exact = value == "1";
         } else if (key == "each") {
             each = value == "1";
         } else if (key == "names") {
@@ -239,11 +243,12 @@ Base make_base(const std::string& ini, const std::string& title, const fs::path&
     for (const auto& [group, share] : shares) sum += share;
     for (const auto& [group, share] : shares) {
         const auto& possible = choice[group];
+        if (possible.empty() && exact) fail("no items for requested group in " + title);
         if (possible.empty()) continue;
         if (each) {
             for (const auto* item : possible) add(item);
         } else {
-            const auto count = std::max(1u, (slots * fill * share + sum * 50) / (sum * 100));
+            const auto count = exact ? share : std::max(1u, (slots * fill * share + sum * 50) / (sum * 100));
             for (uint32_t i = 0; i < count; ++i) add(possible[random.next(possible.size())]);
         }
     }
@@ -306,6 +311,7 @@ struct Bench {
     ChestNames::GameText text;
     bool ukrainian;
     int broken = 0;
+    bool settle = false;
     LayoutStore* store = nullptr;
     bool export_layout = false;
     uint32_t deposit_chest = 0, deposit_item = 0;
@@ -369,16 +375,20 @@ struct Bench {
             ++broken;
         };
         Sums at_start;
+        // Compare per-chest multisets, ignoring vanilla slot order.
+        using Contents = std::vector<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t>>;
+        std::map<Contents, int> history;
         Layout previous;
         std::set<std::pair<uint32_t, uint32_t>> loot;
-        for (int press = 0; press < 5; ++press) {
+        // In settle mode run up to twelve sorts without any deposits.
+        for (int press = 0; press < (settle ? 12 : 5); ++press) {
             auto before = read_base(game, world.ecs(), world.action());
             if (!before.problem.empty() || !before.opened_is_in_base) {
                 problem("cannot read the base " + before.problem);
                 return result;
             }
             if (press == 0) at_start = sums(before.chests);
-            if (press == 3) {
+            if (!settle && press == 3) {
                 // Use new item IDs or unique instances to tell loot apart from old stacks.
                 std::set<uint32_t> wanted;
                 for (const auto& item : items)
@@ -408,6 +418,7 @@ struct Bench {
                     if (!loot.empty()) break;
                 }
                 if (loot.empty() && deposit_item) fail("cannot deposit item");
+                result["deposited"] = static_cast<double>(loot.size());
                 if (loot.empty()) break;
                 before = read_base(game, world.ecs(), world.action());
                 if (!before.problem.empty() || sums(before.chests) != at_start) {
@@ -439,6 +450,27 @@ struct Bench {
                 std::printf("Restored %zu chest roles from disk\n", previous.roles.size());
             }
             const auto plan = plan_base(chests, setup.rules, names, setup.options, setup.balance, previous);
+            if (settle && show && press && !previous.roles.empty() && !plan.moves.empty()) {
+                std::set<size_t> involved;
+                for (const auto& m : plan.moves) {
+                    involved.insert(m.from);
+                    involved.insert(m.to);
+                }
+                for (const auto i : involved) {
+                    const auto& c = chests[i];
+                    if (!previous.roles.contains(c.id)) continue;
+                    const auto& prev = previous.roles.at(c.id);
+                    std::printf("Role %zu (%zu/%u) %u", i + 1, c.stacks.size(), c.slots, prev.item);
+                    for (auto g : prev.groups) std::printf(" %s", names.display_name(g).c_str());
+                    std::printf(" => %u", c.only_item);
+                    for (auto g : c.groups) std::printf(" %s", names.display_name(g).c_str());
+                    std::printf("\n");
+                }
+            }
+            for (const auto& m : plan.moves) {
+                if (!chests[m.from].accepts_deposits || !chests[m.to].accepts_deposits ||
+                    chests[m.from].protected_name(setup.options)) problem("invalid transfer route");
+            }
             const auto done = distribute(game, api, world.ecs(), world.action(), before.chests, plan);
             const auto after = read_base(game, world.ecs(), world.action());
             if (!done.problem.empty() || done.must_stop) problem(done.problem);
@@ -456,6 +488,30 @@ struct Bench {
                     if (!plan.moves.empty() || !plan.no_space.empty() || !store->export_seed(before.chests, previous))
                         fail("export requires an already sorted snapshot with distinct chest contents");
                 } else if (press == 0 && store && !store->save(before.chests, previous)) problem("cannot save layout");
+            }
+            result["press" + std::to_string(press)] = static_cast<double>(done.moved.size());
+            if (settle) {
+                result["last_stuck"] = static_cast<double>(plan.no_space.size());
+                Contents contents;
+                for (const auto& chest : after.chests)
+                    for (const auto& cell : chest.cells) {
+                        const auto& s = cell.stack;
+                        if (s.item_id) contents.emplace_back(chest.id, s.item_id, s.instance_id, s.amount);
+                    }
+                std::sort(contents.begin(), contents.end());
+                const auto [prior, inserted] = history.emplace(std::move(contents), press);
+                if (!inserted && !done.moved.empty() && !result.contains("period"))
+                    result["period"] = press - prior->second;
+                if (show && press) {
+                    std::printf("Sort %d, %zu moves, %zu blocked\n", press + 1, done.moved.size(), plan.no_space.size());
+                    for (const auto& m : done.moved)
+                        std::printf("  %zu -> %zu: %s x %u\n", m.from + 1, m.to + 1, m.stack.title.c_str(), m.stack.amount);
+                }
+            }
+            if (settle && press > 0) {
+                result["again"] += static_cast<double>(done.moved.size());
+                if (done.moved.empty()) break;
+                continue;
             }
             if (press >= 3) {
                 if (show) std::printf("After deposit #%d: %s\n", press - 2,
@@ -478,7 +534,7 @@ struct Bench {
                 now[i].suggested_name = chests[i].suggested_name;
                 now[i].assigned = chests[i].assigned;
             }
-            measure(now, setup.rules, result);
+            measure(now, setup.rules, setup.options, result);
             if (show) {
                 std::printf("%s\n", report(chests, {done.moved, plan.no_space}, names, ukrainian, true).c_str());
                 std::printf("\n%s\n", ukrainian ? "СТАЛО:" : "NOW:");
@@ -489,13 +545,15 @@ struct Bench {
         return result;
     }
 
-    static void measure(const std::vector<Chest>& chests, const Rules& rules, Result& result) {
+    static void measure(const std::vector<Chest>& chests, const Rules& rules, const ChestOptions& options, Result& result) {
+        std::vector<size_t> capacities;
         std::map<uint32_t, std::set<size_t>> where;
         std::map<uint32_t, size_t> size;
         size_t used = 0, kinds = 0;
         for (size_t i = 0; i < chests.size(); ++i) {
             const auto& chest = chests[i];
-            if (!chest.accepts_deposits) continue;
+            if (!chest.accepts_deposits || chest.protected_name(options)) continue;
+            capacities.push_back(chest.slots);
             std::set<uint32_t> inside;
             const auto has = [&](uint32_t g) {
                 return g != kNoGroup && std::find(chest.groups.begin(), chest.groups.end(), g) != chest.groups.end();
@@ -508,16 +566,19 @@ struct Bench {
             }
             if (inside.empty()) continue;
             ++used;
+            if (chest.stacks.size() == 1) ++result["single"];
             kinds += inside.size();
             result["most"] = std::max(result["most"], static_cast<double>(inside.size()));
             std::set<uint32_t> categories;
             for (const auto g : inside) categories.insert(rules.category(g));
             if (categories.size() > 1) ++result["nameless"];
         }
-        // How many chests more than needed hold each group.
+        result["used"] = static_cast<double>(used);
+        // Lower bound for this group alone, ignoring competing groups.
+        std::sort(capacities.rbegin(), capacities.rend());
         for (const auto& [group, places] : where) {
             if (group == kNoGroup) continue;
-            result["scattered"] += static_cast<double>(places.size() - std::min(places.size(), (size[group] + kSlots - 1) / kSlots));
+            result["scattered"] += static_cast<double>(extra_chests(capacities, size[group], places.size()));
         }
         result["kinds"] = used ? static_cast<double>(kinds) / static_cast<double>(used) : 0;
     }
@@ -597,17 +658,25 @@ void print_table(const std::vector<Base>& bases, const Results& results, const R
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
-    if (argc < 5) fail("sorter_bench <enshrouded.exe> <game-data> <config> <bases.ini> [--language 34] [--try ...] [--show ...] [--save]");
+    if (argc < 5) fail("sorter_bench <enshrouded.exe> <game-data> <config> <bases.ini> [--language 34] [--try ...] [--show ...] [--variant 0..9] [--details] [--settle] [--save]");
     const fs::path data = argv[2], config = argv[3], bases_path = argv[4];
     uint32_t language = kUkrainian;
     std::vector<std::string> tries, shows;
     uint32_t deposit_chest = 0, deposit_item = 0;
     fs::path layout_dir;
     bool export_layout = false;
-    bool save = false;
+    bool save = false, details = false, settle = false;
+    uint32_t variant = 0;
     for (int i = 5; i < argc; ++i) {
         const std::string option = argv[i];
-        if (option == "--save") {
+        if (option == "--settle") {
+            settle = true;
+        } else if (option == "--variant" && i + 1 < argc) {
+            variant = static_cast<uint32_t>(std::stoul(argv[++i]));
+            if (variant >= kVariants) fail("variant out of range");
+        } else if (option == "--details") {
+            details = true;
+        } else if (option == "--save") {
             save = true;
         } else if (i + 1 < argc && (option == "--layout-dir" || option == "--export-layout")) {
             if (!layout_dir.empty()) fail("choose one layout option");
@@ -635,6 +704,7 @@ int main(int argc, char** argv) {
     GameText game_text;
     const auto csv = read_file(config / "chest-names.csv");
     Bench bench{{}, {}, csv, {}, [&](uint32_t id) { return game_text.find(id); }, language == kUkrainian};
+    bench.settle = settle;
     const auto missing = find_game_api(module, bench.game) + find_transfer_api(module, bench.api) + game_text.install(module, spare_code(routine, 1));
     if (!missing.empty()) fail("not recognised in this game version: " + missing);
     if (!redirect(routine, reinterpret_cast<const void*>(&sort_replacement))) fail("cannot patch memory");
@@ -705,8 +775,21 @@ int main(int argc, char** argv) {
             const bool show = std::find(shows.begin(), shows.end(), base.title) != shows.end();
             if (show) std::printf("\n=== %s %s\n", (bench.ukrainian ? base.title_uk : base.title).c_str(), setup.title.c_str());
             auto& average = results[base.title];
-            for (const auto& variant : all) {
-                for (const auto& [key, value] : bench.run(variant, setup, show && &variant == &base, items)) average[key] += value / static_cast<double>(all.size());
+            for (size_t i = 0; i < all.size(); ++i) {
+                auto sample = bench.run(all[i], setup, show && i == variant, items);
+                if (details) {
+                    std::printf("QA\t%s\t%zu", base.title.c_str(), i);
+                    for (auto key : {"used", "single", "scattered", "nameless", "foreign", "stuck", "press0",
+                                     "press1", "press2", "deposited", "blocked", "old", "press3", "press4"})
+                        std::printf("\t%s=%.0f", key, sample[key]);
+                    if (settle) {
+                        std::printf("\tperiod=%.0f\tlast_stuck=%.0f", sample["period"], sample["last_stuck"]);
+                        for (int n = 5; n < 12; ++n)
+                            std::printf("\tpress%d=%.0f", n, sample["press" + std::to_string(n)]);
+                    }
+                    std::printf("\n");
+                }
+                for (const auto& [key, value] : sample) average[key] += value / static_cast<double>(all.size());
             }
         }
         std::printf("\n%s\n", setup.title.empty() ? (bench.ukrainian ? "Налаштування з файлу" : "Settings of the file") : setup.title.c_str());

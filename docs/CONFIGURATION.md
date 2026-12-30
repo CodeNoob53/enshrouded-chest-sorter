@@ -252,6 +252,38 @@ falls below `same_category`.
 Use integers for numeric `[balance]` settings and `[affinity]` scores.
 The parser clamps them to −1000 through 1000. Start with 0 to 100 for pairs.
 
+### When chests are scarce
+
+The sorter counts slots after merging stacks. A stack of 500 arrows takes
+one slot, while five swords take five. The largest categories get the
+largest chests. Among equal sizes, the sorter tries to keep items in place.
+
+When categories outnumber chests, the sorter combines pairs in file order
+until it has enough chests.
+
+```ini
+[category_pairs]
+Equipment = Ammunition
+Supplies = Animal care
+Resources = Construction
+
+[overflow]
+Supplies = Plants, Animal parts, Seedlings, Alchemy
+Equipment = Cloth, Leather, Metal, Gemstones
+Resources = Workshops, Tools
+```
+
+If a pair is too large, the sorter looks for room for whole groups. In
+`[overflow]`, put the receiving category on the left and the groups it can
+take on the right, in order of preference. For example, cloth can join
+equipment. The sorter tries to keep other leftovers in one mixed chest.
+Sort again after adding or upgrading a chest to reclaim the space.
+
+If a group cannot fit or chests outnumber categories, the regular group
+and subgroup planner takes over. Add both sections to an older INI to
+enable these rules. An empty or missing `[category_pairs]` section keeps
+the regular planner.
+
 ### Remembering assignments
 
 Saving requires `stability > 0` and either `assign = 1` or `rename_chests = 1`. Logging and snapshots may both be off.
@@ -282,16 +314,31 @@ slots and four rings are stored with weapons, two rings move back. The
 others stay with the weapons until more room opens up. Protected chests
 never give up items.
 
-### When the sorter uses a spare chest
+### When a group gets its own chest
 
-After top-ups and overflow, the sorter can move one whole group from a
-mixed chest to an empty one. For example, with 12 stacks of potions and
-5 stacks of food, only the 5 food stacks move. No other chest needs to
-make room.
+After top-ups and overflow, the sorter checks how many slots a group occupies
+after merging stacks. When related groups fit together, these settings apply.
 
-The sorter prefers splits that leave one group in each chest. Next it
-separates groups with lower `[affinity]` and breaks ties by moving fewer
-stacks. It skips groups that do not fit or already span multiple chests.
+```ini
+[balance]
+split_percent = 25
+merge_percent = 10
+merge_stacks = 1
+```
+
+- `split_percent` sets the minimum share of the available chest required
+  for a separate group. With 24 slots the default requires six stacks.
+- `merge_percent` returns a dedicated group to related storage at or below
+  this percentage. With 24 slots this means at most two stacks. At three
+  to five stacks the previous arrangement stays in effect.
+- `merge_stacks` also returns this many stacks or fewer regardless of the
+  percentage. A single ore stack can rejoin metal even in an eight-slot
+  chest where it occupies 12.5%. Set to zero to disable this rule.
+
+The split percentage is clamped to 1–100 and the merge percentage to zero
+through one less than the split percentage. Merging takes priority if both
+thresholds apply. A group can still use a separate chest if shared storage
+is full. Protected chests keep their usual rules.
 
 ## Names and translations
 

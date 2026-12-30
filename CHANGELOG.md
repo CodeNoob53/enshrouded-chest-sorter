@@ -7,6 +7,11 @@ project follows [Semantic Versioning](https://semver.org).
 
 ### Fixed
 
+- Keep related small groups together with configurable split and merge
+  thresholds. Avoid transferring stacks back and forth between a group
+  and its own subgroups. Reuse available slots when subgroup storage fills.
+- Give larger groups priority when splitting mixed chests. Reuse a chest
+  the sorter named if its only stack fits alongside related items.
 - Write logs and chest snapshots only in development builds. Public releases
   and previews leave existing diagnostic files untouched.
 - Return overflow stacks from shared chests when space opens in a dedicated
@@ -16,6 +21,9 @@ project follows [Semantic Versioning](https://semver.org).
 
 ### Added
 
+- Group categories by occupied slots on small bases. Configure which
+  categories share a chest in `[category_pairs]` and where excess groups
+  go in `[overflow]`. Add both sections when upgrading an existing INI.
 - Keep same-name items together in magic chests, rarest first, then highest
   level. Read each copy’s rarity even when several copies share one item ID.
   Verify the final slot order and retry affected chests once if needed.

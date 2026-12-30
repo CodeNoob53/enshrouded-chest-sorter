@@ -24,6 +24,7 @@
 #include "base_chests.h"
 #include "chest_names.h"
 #include "fake_world.h"
+#include "bench/metrics.h"
 #include "game_text.h"
 #include "hook.h"
 #include "plan.h"
@@ -857,6 +858,138 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         }
     };
     const auto empty = [](uint32_t id) { return Chest{id, "", {}, {}, true, 24, {}}; };
+    // Exercise both directions with the real planner and the last saved
+    // layout. 500 units in one slot must count as one stack.
+    CHECK(balance.split_percent == 25 && balance.merge_percent == 10 && balance.merge_stacks == 1);
+    for (uint32_t slots : {8u, 16u, 24u, 32u, 40u}) {
+        const auto up = (slots + 3) / 4;
+        const auto down = std::max(1u, slots / 10);
+        CHECK(!balance.can_split(up - 1, slots) && balance.can_split(up, slots));
+        CHECK(balance.should_merge(down, slots) && !balance.should_merge(down + 1, slots));
+        for (const bool separate : {false, true}) {
+            for (const auto count : {1u, down, down + 1, up - 1, up, up + 1}) {
+                std::vector<Chest> base{empty(1), empty(2)};
+                for (auto& c : base) c.slots = slots;
+                add(base[0], "Metal", slots / 2);
+                add(base[separate], "Ore", count);
+                auto& bulk = base[separate].stacks.back();
+                bulk.instance_id = 0;
+                bulk.amount = bulk.max_amount = 500;
+                base[0].groups = names.groups_in(separate ? "Metal" : "Metal, Ore");
+                if (separate) base[1].groups = names.groups_in("Ore");
+                Layout previous;
+                previous.remember(base);
+                const bool change = separate ? count <= down : count >= up;
+                const auto plan = plan_base(base, rules, names, {}, balance, previous);
+                CHECK(plan.no_space.empty() && plan.moves.size() == (change ? count : 0));
+                for (const auto& move : plan.moves) {
+                    CHECK(move.from == static_cast<size_t>(separate) && move.to != move.from);
+                    auto& src = base[move.from].stacks;
+                    CHECK(std::erase_if(src, [&](const auto& s) { return s.item_id == move.stack.item_id; }) == 1);
+                    base[move.to].stacks.push_back(move.stack);
+                }
+                previous.remember(base);
+                CHECK(plan_base(base, rules, names, {}, balance, previous).moves.empty());
+            }
+        }
+    }
+    {
+        const auto custom = Balance::parse("[balance]\nsplit_percent=50\nmerge_percent=25\nmerge_stacks=0\n", rules);
+        CHECK(!custom.can_split(11, 24) && custom.can_split(12, 24));
+        CHECK(custom.should_merge(6, 24) && !custom.should_merge(7, 24));
+        const auto invalid = Balance::parse("[balance]\nsplit_percent=200\nmerge_percent=101\nmerge_stacks=-1\n", rules);
+        CHECK(invalid.split_percent == 100 && invalid.merge_percent == 99 && invalid.merge_stacks == 0);
+        std::vector<Chest> base{empty(1), empty(2), empty(3)};
+        add(base[0], "Ore", 1);
+        add(base[1], "Metal", 8);
+        const auto plan = plan_base(base, rules, names, {}, balance);
+        CHECK(plan.moves.size() == 1 && plan.moves.front().from == 0 && plan.moves.front().to == 1);
+    }
+    // A saved mixed layout must converge to the configured category pairs.
+    // Stack quantity does not affect the size ranking of unmerged slots.
+    {
+        std::vector<Chest> boxes{empty(1), empty(2), empty(3)};
+        for (auto& c : boxes) c.slots = 8;
+        add(boxes[0], "Wood", 5);
+        add(boxes[0], "Cloth", 2);
+        add(boxes[1], "Building", 3);
+        add(boxes[1], "Weapons", 3);
+        add(boxes[2], "Arrows", 1);
+        add(boxes[2], "Potions", 1);
+        add(boxes[2], "Animal husbandry", 1);
+        auto& bulk = boxes[2].stacks[1];
+        bulk.instance_id = 0;
+        bulk.amount = bulk.max_amount = 500;
+        const auto apply = [&](std::vector<Chest>& base, Layout& prior, const Balance& settings) {
+            const auto plan = plan_base(base, rules, names, {}, settings, prior);
+            CHECK(plan.no_space.empty());
+            for (const auto& m : plan.moves) {
+                auto& src = base[m.from].stacks;
+                CHECK(std::erase_if(src, [&](const auto& s) { return s.item_id == m.stack.item_id; }) == 1);
+                base[m.to].stacks.push_back(m.stack);
+            }
+            for (const auto& c : base) CHECK(c.stacks.size() <= c.slots);
+            prior.remember(base);
+            return plan.moves.size();
+        };
+        const auto location = [&](const auto& base, const char* group) {
+            const auto g = names.groups_in(group).at(0);
+            for (size_t i = 0; i < base.size(); ++i)
+                for (const auto& s : base[i].stacks)
+                    if (s.group == g) return i;
+            return SIZE_MAX;
+        };
+        Layout prior;
+        for (auto& c : boxes)
+            for (const auto& s : c.stacks) c.groups.push_back(s.group);
+        prior.remember(boxes);
+        CHECK(apply(boxes, prior, balance) > 0);
+        CHECK(location(boxes, "Wood") == location(boxes, "Building"));
+        CHECK(location(boxes, "Cloth") == location(boxes, "Weapons"));
+        CHECK(location(boxes, "Arrows") == location(boxes, "Weapons"));
+        CHECK(location(boxes, "Potions") == location(boxes, "Animal husbandry"));
+        CHECK(apply(boxes, prior, balance) == 0);
+
+        auto expanded = boxes;
+        auto saved = prior;
+        expanded[location(boxes, "Wood")].slots = 12;
+        CHECK(apply(expanded, saved, balance) == 2);
+        CHECK(location(expanded, "Wood") == location(expanded, "Cloth"));
+        CHECK(apply(expanded, saved, balance) == 0);
+
+        boxes.push_back(empty(4));
+        boxes.back().slots = 8;
+        CHECK(apply(boxes, prior, balance) > 0);
+        CHECK(location(boxes, "Wood") == location(boxes, "Cloth"));
+        CHECK(location(boxes, "Wood") != location(boxes, "Building"));
+        CHECK(apply(boxes, prior, balance) == 0);
+        // When pairs still outnumber chests, keep the smaller pair
+        // together in one mixed chest until a larger base is available.
+        auto small = std::vector<Chest>{empty(5), empty(6)};
+        small[0].slots = 8;
+        small[1].slots = 9;
+        add(small[0], "Wood", 6);
+        add(small[1], "Weapons", 4);
+        add(small[1], "Arrows", 1);
+        add(small[1], "Animal husbandry", 1);
+        add(small[1], "Potions", 2);
+        Layout small_prior;
+        apply(small, small_prior, balance);
+        CHECK(location(small, "Wood") == 1);
+        CHECK(location(small, "Weapons") == location(small, "Arrows"));
+        CHECK(location(small, "Animal husbandry") == location(small, "Potions"));
+        CHECK(apply(small, small_prior, balance) == 0);
+        small.push_back(empty(7));
+        small.back().slots = 8;
+        CHECK(apply(small, small_prior, balance) == 3);
+        CHECK(location(small, "Weapons") != location(small, "Potions"));
+        CHECK(apply(small, small_prior, balance) == 0);
+
+        const auto custom = Balance::parse("[category_pairs]\nResources = Supplies\nEquipment = Construction\n", rules);
+        CHECK(apply(boxes, prior, custom) > 0);
+        CHECK(location(boxes, "Wood") == location(boxes, "Potions"));
+        CHECK(location(boxes, "Weapons") == location(boxes, "Building"));
+    }
     // While a potion chest is protected, a shared food chest takes its role.
     // Returning it should move one stack back, not drain eleven into food.
     {
@@ -983,7 +1116,7 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         add(boxes[0], "Ore", 7);
         add(boxes[0], "Cloth", 2);
         add(boxes[1], "Wood", 10);
-        add(boxes[1], "Metal", 5);
+        add(boxes[1], "Metal", 6);
         boxes[0].groups = names.groups_in("Ore, Cloth");
         boxes[1].groups = names.groups_in("Wood, Metal");
         Layout prior;
@@ -997,13 +1130,13 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         boxes.push_back(empty(3));
         prior.remember(boxes);
         const auto split = plan_base(boxes, rules, names, {}, balance, prior);
-        CHECK(split.moves.size() == 2 && split.no_space.empty());
-        CHECK(boxes[0].suggested_name == "Ore" && boxes[2].suggested_name == "Cloth");
-        CHECK(boxes[1].suggested_name == "Resources");
+        CHECK(split.moves.size() == 6 && split.no_space.empty());
+        CHECK(boxes[1].suggested_name == "Wood" && boxes[2].suggested_name == "Metal");
+        CHECK(boxes[0].suggested_name == "Resources");
         CHECK(names_to_give(boxes, {}).size() == 3);
         prior.remember(boxes);
-        boxes[2].stacks.assign(boxes[0].stacks.begin() + 7, boxes[0].stacks.end());
-        boxes[0].stacks.resize(7);
+        boxes[2].stacks.assign(boxes[1].stacks.begin() + 10, boxes[1].stacks.end());
+        boxes[1].stacks.resize(10);
         for (auto& c : boxes) {
             c.name = c.suggested_name;
             c.auto_named = true;
@@ -1011,12 +1144,99 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         CHECK(plan_base(boxes, rules, names, {}, balance, prior).moves.empty());
         CHECK(names_to_give(boxes, {}).empty());
     }
+    // A singleton and its large partner are both poor splits compared
+    // with freeing space in a full chest and keeping a close pair together.
+    {
+        std::vector<Chest> boxes{empty(1), empty(2), empty(3)};
+        add(boxes[0], "Ore", 1);
+        add(boxes[0], "Metal", 17);
+        add(boxes[1], "Shields", 6);
+        add(boxes[1], "Armor", 10);
+        add(boxes[1], "Tools", 8);
+        boxes[0].groups = names.groups_in("Ore, Metal");
+        boxes[1].groups = names.groups_in("Shields, Armor, Tools");
+        Layout prior;
+        prior.remember(boxes);
+        const auto split = plan_base(boxes, rules, names, {}, balance, prior);
+        CHECK(split.moves.size() == 8 && split.no_space.empty());
+        CHECK(boxes[2].suggested_name == "Tools");
+        for (const auto& m : split.moves)
+            CHECK(m.from == 1 && m.to == 2 && m.stack.group == names.groups_in("Tools").front());
+        prior.remember(boxes);
+        boxes[2].stacks.assign(boxes[1].stacks.begin() + 16, boxes[1].stacks.end());
+        boxes[1].stacks.resize(16);
+        CHECK(plan_base(boxes, rules, names, {}, balance, prior).moves.empty());
+    }
+    // An automatic singleton can vacate a chest, but only for a useful
+    // split and only if related items can receive it without being moved.
+    {
+        std::vector<Chest> boxes{empty(1), empty(2), empty(3)};
+        add(boxes[0], "Ore", 1);
+        add(boxes[1], "Metal", 4);
+        add(boxes[2], "Shields", 6);
+        add(boxes[2], "Armor", 10);
+        add(boxes[2], "Tools", 8);
+        boxes[0].name = "Ore";
+        boxes[0].auto_named = true;
+        boxes[0].groups = names.groups_in("Ore");
+        boxes[1].groups = names.groups_in("Metal");
+        boxes[2].groups = names.groups_in("Shields, Armor, Tools");
+        Layout prior;
+        prior.remember(boxes);
+        auto full = boxes;
+        full[1].slots = 4;
+        CHECK(plan_base(full, rules, names, {}, balance, prior).moves.empty());
+        for (const auto i : {0, 1}) {
+            auto manual = boxes;
+            manual[i].name = "Personal";
+            manual[i].auto_named = false;
+            CHECK(plan_base(manual, rules, names, {}, balance, prior).moves.empty());
+        }
+        auto unrelated = boxes;
+        unrelated[1].stacks.clear();
+        add(unrelated[1], "Potions", 4);
+        unrelated[1].groups = names.groups_in("Potions");
+        Layout other;
+        other.remember(unrelated);
+        CHECK(plan_base(unrelated, rules, names, {}, balance, other).moves.empty());
+        auto tiny = boxes;
+        tiny[2].stacks.resize(7);
+        const auto folded = plan_base(tiny, rules, names, {}, balance, prior);
+        CHECK(folded.moves.size() == 1 && folded.moves.front().from == 0 && folded.moves.front().to == 1);
+        const auto split = plan_base(boxes, rules, names, {}, balance, prior);
+        CHECK(split.moves.size() == 9 && split.no_space.empty());
+        CHECK(!split.moves.empty() && split.moves.front().from == 0 && split.moves.front().to == 1);
+        CHECK(boxes[0].suggested_name == "Tools");
+        prior.remember(boxes);
+        boxes[1].stacks.push_back(boxes[0].stacks.front());
+        boxes[0].stacks.assign(boxes[2].stacks.begin() + 16, boxes[2].stacks.end());
+        boxes[2].stacks.resize(16);
+        CHECK(plan_base(boxes, rules, names, {}, balance, prior).moves.empty());
+    }
+    // The same chest can receive a singleton before giving up a group.
+    // Count that incoming stack when comparing the two possible splits.
+    {
+        std::vector<Chest> boxes{empty(1), empty(2)};
+        add(boxes[0], "Throwables", 1);
+        boxes[0].auto_named = true;
+        boxes[0].name = "Throwables";
+        boxes[0].groups = names.groups_in("Throwables");
+        add(boxes[1], "Arrows", 5);
+        add(boxes[1], "Spells", 8);
+        boxes[1].groups = names.groups_in("Arrows, Spells");
+        Layout prior;
+        prior.remember(boxes);
+        const auto split = plan_base(boxes, rules, names, {}, balance, prior);
+        CHECK(split.moves.size() == 9 && split.no_space.empty());
+        CHECK(boxes[0].suggested_name == "Spells");
+        CHECK(!split.moves.empty() && split.moves.front().from == 0 && split.moves.front().to == 1);
+    }
     // An established layout with one spare: split the cheaper half of a
     // mixed chest, preserve a closer pair and leave player chests alone.
     {
         std::vector<Chest> boxes{empty(1), empty(2), empty(3), empty(4), empty(5)};
         add(boxes[0], "Potions", 12);
-        add(boxes[0], "Cooked food", 5);
+        add(boxes[0], "Cooked food", 6);
         add(boxes[1], "Ore", 10);
         add(boxes[1], "Metal", 3);
         boxes[0].groups = names.groups_in("Potions, Cooked food");
@@ -1027,7 +1247,7 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         previous.remember(boxes);
         auto original = boxes;
         const auto split = plan_base(boxes, rules, names, {}, balance, previous);
-        CHECK(split.no_space.empty() && split.moves.size() == 5);
+        CHECK(split.no_space.empty() && split.moves.size() == 6);
         for (const auto& m : split.moves)
             CHECK(m.from == 0 && m.to == 2 && m.stack.group == names.groups_in("Cooked food").at(0));
         CHECK(boxes[0].suggested_name == "Potions" && boxes[2].suggested_name == "Cooked food");
@@ -1048,7 +1268,7 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         CHECK(plan_base(small, rules, names, {}, balance, previous).moves.empty());
         previous.remember(original);
         const auto two = plan_base(original, rules, names, {}, balance, previous);
-        CHECK(two.moves.size() == 8 && two.no_space.empty());
+        CHECK(two.moves.size() == 9 && two.no_space.empty());
         for (const auto& m : two.moves)
             CHECK((m.from == 1 && m.to == 2) || (m.from == 0 && m.to == 5));
     }
@@ -2155,6 +2375,10 @@ int main(int argc, char** argv) {
     saved.cells[2].stack = {501, 0, 12, 0, nullptr};
     saved.cells[6].stack = {502, 91, 1, 0, nullptr};
     CHECK(bench_snapshot({saved}) == "chest-sorter-v1 1\n42 8 0 \"Box \\\"1\\\"\"\n2 501 12 0\n6 502 1 1\nend\n");
+    CHECK(extra_chests({40, 24, 8}, 40, 2) == 1);
+    CHECK(extra_chests({40, 24, 8}, 41, 2) == 0);
+    CHECK(extra_chests({8, 8, 8}, 17, 3) == 0);
+    CHECK(extra_chests({24, 24}, 24, 2) == 1);
     test_wildcards();
     test_tier();
     test_parse();
