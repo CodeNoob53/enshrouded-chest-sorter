@@ -27,6 +27,7 @@ struct Base {
     Base(const fs::path& directory, const std::vector<RawChest>& raw, uint64_t settings, bool seed = false,
          bool skip_empty = false) {
         if (directory.empty()) return;
+        std::set<ChestPosition> positions;
         for (const auto& c : raw) {
             if (!c.accepts_deposits || c.cells.empty()) continue;
             if (skip_empty && c.name.empty() && c.name_problem.empty() &&
@@ -40,7 +41,7 @@ struct Base {
                 identity << "items";
                 for (const auto item : items) identity << ' ' << item;
             } else {
-                if (!c.position) return;
+                if (!c.position || !positions.insert(*c.position).second) return;
                 for (const auto axis : *c.position) identity << ' ' << axis;
             }
             identity << " slots " << c.cells.size();
@@ -63,34 +64,9 @@ std::string read_layout(const fs::path& path) {
     if (!file.seekg(0).read(text.data(), size)) return {};
     return text;
 }
-}  // namespace
 
-void LayoutStore::configure(const fs::path& directory, std::string_view ini) {
-    directory_ = directory;
-    settings_ = fingerprint(ini);
-}
-
-Layout LayoutStore::restore(const std::vector<RawChest>& raw, const Rules& rules) const {
-    Base base(directory_, raw, settings_);
-    if (base.path.empty()) return {};
-    std::error_code ec;
+Layout decode(const Base& base, const std::string& text, const Rules& rules) {
     Layout result;
-    if (!fs::exists(base.path, ec) && !ec) {
-        // Adding empty chests changes the position key. Reuse the layout
-        // only if the remaining base matches a complete saved file.
-        Base occupied(directory_, raw, settings_, false, true);
-        if (!occupied.path.empty() && occupied.boxes.size() < base.boxes.size() && fs::exists(occupied.path, ec)) {
-            for (const auto& [pos, c] : base.boxes) {
-                if (!occupied.boxes.contains(pos))
-                    result.roles.emplace(c->id, Layout::Role{static_cast<uint32_t>(c->cells.size()), 0, {}});
-            }
-            base = std::move(occupied);
-        } else if (fs::exists(directory_ / "import.layout", ec)) {
-            base = Base(directory_, raw, settings_, true);
-            if (base.path.empty()) return {};
-        }
-    }
-    const auto text = read_layout(base.path);
     if (!text.starts_with(base.header)) return {};
     const auto end = text.rfind('#');
     if (end == text.npos || end < base.header.size() ||
@@ -109,6 +85,89 @@ Layout LayoutStore::restore(const std::vector<RawChest>& raw, const Rules& rules
     }
     if (!(input >> std::ws).eof()) return {};
     return result;
+}
+
+// A v1 filename includes capacities. Only on a cache miss, look for the
+// most recent valid predecessor with the same settings and exact positions.
+// Rebuild its header in canonical order and bind roles to today's IDs and sizes.
+Layout before_upgrade(const Base& current, const Rules& rules) {
+    const auto prefix = current.header.substr(0, current.header.find('\n') + 1);
+    std::error_code ec;
+    fs::file_time_type newest = fs::file_time_type::min();
+    Layout best;
+    for (fs::directory_iterator it(current.path.parent_path(), ec), end; !ec && it != end; it.increment(ec)) {
+        const auto& path = it->path();
+        if (path.extension() != ".layout" || path.filename() == "import.layout") continue;
+        std::error_code error;
+        if (!it->is_regular_file(error)) continue;
+        const auto time = it->last_write_time(error);
+        if (error || time < newest) continue;
+        const auto text = read_layout(path);
+        if (!text.starts_with(prefix)) continue;
+        std::istringstream input(text.substr(prefix.size()));
+        std::string key;
+        bool grew = false;
+        size_t matched = 0;
+        for (const auto& [identity, chest] : current.boxes) {
+            std::string line;
+            const auto position = identity.substr(0, identity.rfind(' ') + 1);
+            if (!std::getline(input, line) || !line.starts_with(position)) break;
+            size_t slots = 0;
+            const auto stop = line.data() + line.size();
+            const auto parsed = std::from_chars(line.data() + position.size(), stop, slots);
+            if (parsed.ec != std::errc{} || parsed.ptr != stop || !slots || slots > chest->cells.size()) break;
+            grew |= slots < chest->cells.size();
+            key += line + "\n";
+            ++matched;
+        }
+        if (!grew || matched != current.boxes.size() ||
+            path.filename() != std::to_string(fingerprint(key)) + ".layout") continue;
+        Base previous = current;
+        previous.header = prefix + key;
+        auto candidate = decode(previous, text, rules);
+        if (candidate.roles.empty()) continue;
+        best = std::move(candidate);
+        newest = time;
+    }
+    return best;
+}
+}  // namespace
+
+void LayoutStore::configure(const fs::path& directory, std::string_view ini) {
+    directory_ = directory;
+    settings_ = fingerprint(ini);
+}
+
+Layout LayoutStore::restore(const std::vector<RawChest>& raw, const Rules& rules) const {
+    Base base(directory_, raw, settings_);
+    if (base.path.empty()) return {};
+    std::error_code ec;
+    if (fs::exists(base.path, ec)) return decode(base, read_layout(base.path), rules);
+    if (ec) return {};
+
+    // A matching full base takes precedence over dropping empty chests.
+    auto upgraded = before_upgrade(base, rules);
+    if (!upgraded.roles.empty()) return upgraded;
+
+    // Empty additions may coincide with upgrades of the existing chests.
+    const Base occupied(directory_, raw, settings_, false, true);
+    if (!occupied.path.empty() && occupied.boxes.size() < base.boxes.size()) {
+        const bool exact = fs::exists(occupied.path, ec);
+        if (ec) return {};
+        auto result = exact ? decode(occupied, read_layout(occupied.path), rules) : before_upgrade(occupied, rules);
+        if (!result.roles.empty()) {
+            for (const auto& [pos, c] : base.boxes) {
+                if (!occupied.boxes.contains(pos) &&
+                    !result.roles.emplace(c->id, Layout::Role{static_cast<uint32_t>(c->cells.size()), 0, {}}).second)
+                    return {};
+            }
+            return result;
+        }
+        if (exact) return {};
+    }
+    if (!fs::exists(directory_ / "import.layout", ec)) return {};
+    const Base seed(directory_, raw, settings_, true);
+    return seed.path.empty() ? Layout{} : decode(seed, read_layout(seed.path), rules);
 }
 
 static bool write_data(const fs::path& path, std::string_view text) {

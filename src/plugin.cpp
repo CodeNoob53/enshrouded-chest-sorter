@@ -48,7 +48,7 @@ Balance g_balance;
 LayoutStore g_store;
 Layout g_layout;
 bool g_layout_saved = false;
-std::map<uint32_t, std::optional<ChestPosition>> g_positions;
+std::map<uint32_t, std::pair<std::optional<ChestPosition>, size_t>> g_positions;
 GameApi g_game{};
 TransferApi g_transfer{};
 bool g_can_transfer = false;
@@ -306,7 +306,7 @@ void distribute_items(void* ecs, const uint8_t* action) {
     if (persist) {
         decltype(g_positions) positions;
         for (const auto& c : snapshot.chests)
-            if (c.accepts_deposits) positions.emplace(c.id, c.position);
+            if (c.accepts_deposits) positions.emplace(c.id, std::make_pair(c.position, c.cells.size()));
         if (positions != g_positions) {
             g_positions = std::move(positions);
             g_layout_saved = false;  // An imported layout still needs its position file.

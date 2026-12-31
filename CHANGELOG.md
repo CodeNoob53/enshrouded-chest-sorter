@@ -7,6 +7,7 @@ project follows [Semantic Versioning](https://semver.org).
 
 ### Fixed
 
+- Reuse saved group assignments after chest upgrades, even if the game changes chest IDs.
 - Keep automatic labels when a chest is upgraded in place with its name intact.
 - Use configurable subgroup families and pair scores when sharing chests,
   including melee and ranged weapons and the preference for wands with staves.

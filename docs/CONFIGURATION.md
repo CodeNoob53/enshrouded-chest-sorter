@@ -320,6 +320,12 @@ chests by exact coordinates and capacity. Names, list order and temporary
 IDs can change. Identical arrangements at identical coordinates share a
 file even in different worlds.
 
+After an upgrade, the sorter first looks for an exact match. If the file
+does not exist yet, it tries the latest valid layout with the same positions
+and settings. One or more chests may grow, but none may shrink. The sorter
+keeps existing assignments where possible and can use the new space for
+overflow from the same groups.
+
 When you add empty, unnamed chests, the sorter can reuse the saved layout
 if the rest of the base still matches. A missing match, damaged file or
 different `chest-sorter.ini` contents trigger a fresh plan. Missing or duplicate positions limit reuse

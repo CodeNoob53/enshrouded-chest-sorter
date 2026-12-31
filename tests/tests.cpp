@@ -1794,6 +1794,12 @@ void test_layout_store(const Rules& rules) {
             CHECK(previous.roles.at(1).item == 456);
             CHECK(previous.roles.at(3).groups.empty() && previous.roles.at(3).slots == 24);
         }
+        auto larger = expanded;
+        larger[0].cells.resize(32);
+        auto combined = restored;
+        combined.roles.at(1).slots = 32;
+        combined.roles[3] = {24, 0, {}};
+        CHECK(next.restore(larger, rules).roles == combined.roles);
         expanded[2].cells[0].stack.item_id = 300;
         CHECK(next.restore(expanded, rules).roles.empty());
     }
@@ -1816,7 +1822,42 @@ void test_layout_store(const Rules& rules) {
     CHECK(next.restore(other, rules).roles.at(2).item == 456);
     CHECK(next.restore(raw, rules).roles.at(1).item == 456);
     other[0].cells.resize(32);
-    CHECK(next.restore(other, rules).roles.empty());
+    other[0].id = 42;
+    auto upgraded = next.restore(other, rules);
+    auto expected = roles;
+    expected.roles.erase(1);
+    expected.roles[42] = {32, 0, {0, 1}};
+    CHECK(upgraded.roles == expected.roles);
+    other[1].cells.resize(40);
+    expected.roles[2].slots = 40;
+    CHECK(next.restore(other, rules).roles == expected.roles);
+    LayoutStore changed;
+    changed.configure(dir, "different");
+    CHECK(changed.restore(other, rules).roles.empty());
+    other[1].cells.resize(16);
+    CHECK(next.restore(other, rules).roles.empty());  // growth plus shrink
+    other[1].cells.resize(24);
+    other[1].position = other[0].position;
+    CHECK(next.restore(other, rules).roles.empty());  // duplicate position, different sizes
+    other[1].position = raw[1].position;
+    upgraded.roles.at(42).groups = {3};
+    CHECK(next.save(other, upgraded));
+    CHECK(next.restore(other, rules).roles == upgraded.roles);  // exact match wins
+    // A damaged predecessor cannot authorize a larger layout.
+    LayoutStore damaged;
+    const auto broken = dir / "broken";
+    damaged.configure(broken, "settings");
+    CHECK(damaged.save(other, upgraded));
+    for (const auto& file : fs::directory_iterator(broken))
+        std::ofstream(file.path(), std::ios::app) << "bad checksum";
+    auto larger = other;
+    larger[0].cells.resize(40);
+    CHECK(damaged.restore(larger, rules).roles.empty());
+    for (const auto& file : fs::directory_iterator(broken)) fs::remove(file.path());
+    fs::remove(broken);
+    auto moved = other;
+    moved[1].position = ChestPosition{123, 456, 789};
+    CHECK(next.restore(moved, rules).roles.empty());
     other = raw;
     other[1].cells.resize(8);
     CHECK(next.restore(other, rules).roles.empty());
