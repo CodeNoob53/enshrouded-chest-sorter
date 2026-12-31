@@ -61,6 +61,15 @@ Balance Balance::parse(std::string_view ini, const Rules& rules) {
         });
     });
     // Tools = Armor 80, Weapons 20
+    uint32_t family = 0;
+    for_each_entry(ini, "[subgroup_families]", [&](auto key, auto value) {
+        if (key.empty()) return;
+        ++family;
+        for_each_part(value, ",", [&](auto name) {
+            const auto g = find_group(name, rules);
+            if (g != kNoGroup && g >= rules.size()) balance.families.try_emplace(g, family);
+        });
+    });
     for_each_entry(ini, "[affinity]", [&](std::string_view key, std::string_view value) {
         const auto group = find_group(key, rules);
         for_each_part(value, ",", [&](std::string_view part) {

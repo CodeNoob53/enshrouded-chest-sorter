@@ -1373,6 +1373,117 @@ static void share_small(std::vector<Chest>& chests, std::vector<Chest>& after, P
     plan = std::move(moves);
 }
 
+// Refine explicit subgroup roles after capacity planning, including restored
+// layouts. Move whole kinds only. Never open a chest or displace other groups.
+static void pair_subgroups(std::vector<Chest>& chests, std::vector<Chest>& after, Plan& plan,
+                           const Rules& rules, const Balance& balance) {
+    struct Part {
+        uint32_t kind;
+        size_t home, slots;
+    };
+    std::map<uint32_t, std::vector<Part>> parts;
+    std::vector<size_t> used;
+    for (size_t i = 0; i < after.size(); ++i) {
+        // fresh_plan may have tested different roles on the simulated contents.
+        // Only the chosen roles in chests will actually be persisted.
+        const auto& c = chests[i];
+        const auto& stacks = after[i].stacks;
+        used.push_back(stacks.size());
+        if (!c.assigned || c.only_item || stacks.empty()) continue;
+        // A chest shared by multiple groups reserves its free space for
+        // overflow. Refine only dedicated partitions of one group.
+        if (std::any_of(stacks.begin(), stacks.end(), [&](const auto& s) {
+                return s.group != stacks.front().group || s.subgroup == kNoGroup || fit(c, s) != kExact;
+            })) continue;
+        for (const auto g : c.groups) {
+            if (g < rules.size() || g >= rules.subgroups_end()) continue;
+            const auto count = std::count_if(stacks.begin(), stacks.end(),
+                                             [&](const auto& s) { return s.subgroup == g; });
+            if (count) parts[rules.parent(g)].push_back({g, i, static_cast<size_t>(count)});
+        }
+    }
+    std::vector<Chest> trial;
+    for (auto& [parent, kinds] : parts) {
+        if (kinds.size() < 3) continue;
+        // Ignore stale empty roles (removed on reload), but leave real
+        // overflow alone when a subgroup needs multiple homes.
+        std::map<uint32_t, size_t> homes;
+        bool overflow = false;
+        for (size_t i = 0; i < after.size(); ++i) {
+            if (!chests[i].assigned || chests[i].only_item) continue;
+            for (const auto& s : after[i].stacks) {
+                if (s.group != parent) continue;
+                const auto [it, added] = homes.emplace(s.subgroup, i);
+                if (!added && it->second != i) overflow = true;
+            }
+        }
+        if (overflow) continue;
+        const auto weight = [&](uint32_t a, uint32_t b) {
+            const auto& f = balance.families;
+            const bool apart = f.contains(a) && f.contains(b) && f.at(a) != f.at(b);
+            return std::pair{balance.affinity(a, b, rules) - balance.same_category, apart ? -1 : 0};
+        };
+        // Each step strictly improves the sum of pair scores, with fewer
+        // mixed families breaking ties. Equal layouts retain their residents.
+        for (size_t step = 0; step < kinds.size(); ++step) {
+            std::tuple<int, int, int> best{};
+            Part* selected = nullptr;
+            size_t target = 0;
+            for (auto& p : kinds) {
+                if (used[p.home] == p.slots) continue;
+                std::map<size_t, std::pair<int, int>> scores;
+                std::set<size_t> relatives;
+                for (const auto& other : kinds) {
+                    if (&other == &p) continue;
+                    const auto [score, family] = weight(p.kind, other.kind);
+                    if (!family && balance.families.contains(p.kind) && balance.families.contains(other.kind))
+                        relatives.insert(other.home);
+                    auto& total = scores[other.home];
+                    total.first += score;
+                    total.second += family;
+                }
+                const auto current = scores[p.home];
+                for (const auto& [home, score] : scores) {
+                    if (home == p.home || used[home] + p.slots > chests[home].slots) continue;
+                    if (score.second < current.second) continue;
+                    if (score.first == current.first && (score.second || !relatives.contains(home))) continue;
+                    const auto rank = std::tuple{score.first - current.first, score.second - current.second,
+                                                 -static_cast<int>(p.slots)};
+                    if (rank > best) {
+                        best = rank;
+                        selected = &p;
+                        target = home;
+                    }
+                }
+            }
+            if (!selected) break;
+            if (trial.empty()) trial = chests;
+            auto& p = *selected;
+            for (auto& c : trial)
+                if (!c.only_item && c.assigned) std::erase(c.groups, p.kind);
+            trial[target].groups.push_back(p.kind);
+            used[p.home] -= p.slots;
+            used[target] += p.slots;
+            p.home = target;
+        }
+    }
+    if (trial.empty()) return;
+    auto result = trial;
+    auto moves = carry_out(result);
+    if (!moves.no_space.empty()) return;
+    // An overflow route can take a freed slot while the plan is replayed.
+    // Reject such a reshuffle rather than disturbing unrelated chests.
+    for (size_t i = 0; i < result.size(); ++i) {
+        if (result[i].stacks.size() != used[i]) return;
+        if (trial[i].groups == chests[i].groups) continue;
+        for (const auto& s : result[i].stacks)
+            if (fit(trial[i], s) >= kCategory) return;
+    }
+    chests = std::move(trial);
+    after = std::move(result);
+    plan = std::move(moves);
+}
+
 static Plan plan_automatic(std::vector<Chest>& chests, const Rules& rules, const ChestNames& names,
                            const ChestOptions& options, const Balance& balance, const Layout& previous) {
     std::vector<Chest> after;
@@ -1388,7 +1499,10 @@ static Plan plan_automatic(std::vector<Chest>& chests, const Rules& rules, const
     share_small(chests, after, plan, rules, balance, previous);
     reclaim_overflow(chests, after, plan, rules);
     split_mixed(chests, after, plan, rules, balance);
-    if (plan.no_space.empty()) fill_dedicated(chests, after, plan, rules);
+    if (plan.no_space.empty()) {
+        fill_dedicated(chests, after, plan, rules);
+        pair_subgroups(chests, after, plan, rules, balance);
+    }
     finalize_names(chests, after, rules, names);
     return plan;
 }

@@ -60,6 +60,8 @@ back to `0` still lets the sorter update its own labels.
 After the game confirms a rename, the sorter saves the position, capacity
 and exact label in a `.name` file in `plugins/chest-sorter-layouts/`.
 These records survive restarts and changes to the INI, including `stability`.
+Upgrading a chest in place keeps automatic sorting active if the label
+still matches. The sorter updates the recorded capacity.
 When the sorter clears a label because the contents have no common name,
 it keeps managing that chest. Giving it a personal label still protects it.
 
@@ -74,7 +76,7 @@ from an older version, the sorter treats the existing label as yours.
 
 Retyping the same label is indistinguishable from leaving it alone. This
 also applies to a replacement chest or one in another world with the same
-position, capacity and label.
+position and label and an equal or larger capacity.
 
 ### Diagnostics
 
@@ -157,6 +159,30 @@ When a subgroup fills a typical chest, it can get its own chest and name,
 such as “Maces”. The sorter uses the middle capacity in a sorted list of
 eligible chests. Weapons spread over several chests might be labeled
 “Swords, Axes” and “Bows, Wands”.
+
+### Which subgroups share a chest
+
+When weapons span several chests, the sorter tries to separate melee and
+ranged weapons. Within ranged weapons, wands prefer staves over bows.
+
+```ini
+[subgroup_families]
+Melee = Daggers, Great swords, Swords, Great axes, Axes, Maces, Hammers
+Ranged = Bows, Wands, Staves
+
+[affinity]
+Wands = Staves 100
+```
+
+Use any family name on the left and names from `[subgroups]` on the right.
+List each subgroup once. Unlisted subgroups are neutral.
+
+The sorter compares the sum of pair scores relative to `same_category`
+within a parent group. Ties favor fewer pairs from different families.
+It moves a subgroup only if the entire subgroup fits. Five wands stay
+together if the chest with staves has only four free slots.
+This check also applies to saved layouts. It only refines chests holding
+subgroups of a single group. Mixed chests keep their space for overflow.
 
 ## Categories
 

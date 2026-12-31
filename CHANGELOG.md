@@ -7,6 +7,9 @@ project follows [Semantic Versioning](https://semver.org).
 
 ### Fixed
 
+- Keep automatic labels when a chest is upgraded in place with its name intact.
+- Use configurable subgroup families and pair scores when sharing chests,
+  including melee and ranged weapons and the preference for wands with staves.
 - Keep related small groups together with configurable split and merge
   thresholds. Avoid transferring stacks back and forth between a group
   and its own subgroups. Reuse available slots when subgroup storage fills.

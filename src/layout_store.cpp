@@ -1,6 +1,7 @@
 #include "layout_store.h"
 
 #include <algorithm>
+#include <charconv>
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -190,6 +191,16 @@ bool LayoutStore::automatic_name(const RawChest& chest) const {
     // A confirmed automatic clear (mixed contents) is a valid managed state.
     // It matches only an empty name, never a subsequent player label.
     if (saved == name_record(key, chest.cells.size(), chest.name)) return true;
+
+    // Upgrading a chest can replace its entity while keeping the label
+    // and position. Validate the entire old record before migrating it.
+    size_t old_slots = 0;
+    const auto parsed = std::from_chars(saved.data() + key.size(), saved.data() + saved.size(), old_slots);
+    if (parsed.ec == std::errc{} && old_slots && old_slots < chest.cells.size() &&
+        saved == name_record(key, old_slots, chest.name)) {
+        record_name(*chest.position, chest.cells.size(), chest.name);
+        return true;
+    }
 
     // An observed edit revokes the previous label even if the player later
     // types it again. Keep this distinct from a zero-length automatic label.

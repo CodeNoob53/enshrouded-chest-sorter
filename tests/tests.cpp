@@ -858,6 +858,41 @@ void test_categories(const Rules& rules, const std::string& ini, const std::stri
         }
     };
     const auto empty = [](uint32_t id) { return Chest{id, "", {}, {}, true, 24, {}}; };
+    // Revisit saved subgroup placements without disturbing protected labels,
+    // splitting a kind, or requiring the player to sort a second time.
+    const auto check_neighbors = [&](const Balance& settings, const char* first, const char* middle,
+                                     const char* last, uint32_t free, bool locked, bool move) {
+        std::vector<Chest> base{empty(1), empty(2)};
+        add(base[0], first, 13);
+        add(base[0], middle, 5);
+        add(base[1], last, 24 - free);
+        base[0].groups = names.groups_in(std::string(first) + ", " + middle);
+        base[1].groups = names.groups_in(last);
+        if (locked) base[0].name = "Private";
+        Layout previous;
+        previous.remember(base);
+        const auto plan = plan_base(base, rules, names, {}, settings, previous);
+        CHECK(plan.no_space.empty() && plan.moves.size() == (move ? 5u : 0u));
+        for (const auto& m : plan.moves) {
+            CHECK(m.from == 0 && m.to == 1 && m.stack.item_name == middle);
+            std::erase_if(base[0].stacks, [&](const auto& s) { return s.item_id == m.stack.item_id; });
+            base[1].stacks.push_back(m.stack);
+        }
+        previous.remember(base);
+        CHECK(plan_base(base, rules, names, {}, settings, previous).moves.empty());
+    };
+    check_neighbors(balance, "Swords", "Wands", "Staves", 5, false, true);
+    check_neighbors(balance, "Swords", "Wands", "Staves", 4, false, false);
+    check_neighbors(balance, "Swords", "Wands", "Staves", 7, true, false);
+    check_neighbors(balance, "Bows", "Wands", "Staves", 7, false, true);
+    check_neighbors(balance, "Swords", "Bows", "Staves", 7, false, true);
+    check_neighbors(balance, "Tables", "Doors", "Windows", 7, false, true);
+    const auto wood = Balance::parse("[subgroup_families]\nRaw=Twigs, Logs, Hardwood\nProcessed=Planks, Coal\n", rules);
+    check_neighbors(wood, "Twigs", "Planks", "Coal", 7, false, true);
+    check_neighbors(balance, "Twigs", "Planks", "Coal", 7, false, false);
+    check_neighbors({}, "Swords", "Wands", "Staves", 7, false, false);
+    const auto custom_families = Balance::parse("[subgroup_families]\nA=Swords, Wands\nB=Staves\n", rules);
+    check_neighbors(custom_families, "Swords", "Wands", "Staves", 7, false, false);
     // Exercise both directions with the real planner and the last saved
     // layout. 500 units in one slot must count as one stack.
     CHECK(balance.split_percent == 25 && balance.merge_percent == 10 && balance.merge_stacks == 1);
@@ -1672,6 +1707,18 @@ void test_layout_store(const Rules& rules) {
         box.name.clear();
         CHECK(!restart.automatic_name(box));
         CHECK(!store.automatic_name(box));  // revoked, not a mod-issued clear
+        box.name = saved;
+        CHECK(!restart.automatic_name(box));
+        CHECK(store.record_name(*box.position, box.cells.size(), saved));
+        box.cells.resize(32);
+        CHECK(restart.automatic_name(box));
+        CHECK(store.automatic_name(box));
+        box.cells.resize(24);
+        CHECK(!restart.automatic_name(box));  // new capacity was persisted
+        CHECK(store.record_name(*box.position, box.cells.size(), saved));
+        box.cells.resize(32);
+        box.name = "Mine";
+        CHECK(!restart.automatic_name(box));
         box.name = saved;
         CHECK(!restart.automatic_name(box));
         CHECK(store.record_name(*box.position, box.cells.size(), saved));
