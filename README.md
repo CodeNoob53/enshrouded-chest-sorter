@@ -105,7 +105,7 @@ To top up only chests you named, use `rename_chests = 0` and `assign = 0`.
 ### Can I lose items?
 
 The sorter uses the game's transfer functions and checks item counts.
-If the counts differ, it logs an error and disables transfers until restart.
+If the counts differ, it disables transfers until restart.
 Check your chests before sorting again. Keep backups of your world and characters.
 
 ### Where are my saves?
@@ -123,7 +123,7 @@ most likely has no effect.
 ### What happens after a game update?
 
 The mod looks for the functions it needs. If one has changed, that part turns
-itself off and says so in the log.
+itself off. Only `dev` builds log the reason.
 
 ### Does it work with other mods?
 

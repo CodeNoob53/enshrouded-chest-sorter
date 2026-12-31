@@ -21,6 +21,7 @@ constexpr size_t kPlayerString = 0x130;
 constexpr size_t kInventory = 0x148;
 constexpr size_t kDynamicStock = 0x150;
 constexpr size_t kInventorySetup = 0x160;
+constexpr size_t kItemState = 0x168;
 }  // namespace param
 
 constexpr size_t kInputTargetInventory = 0x74;
@@ -35,7 +36,6 @@ constexpr size_t kPlayerInfos = 0x498;
 }  // namespace server
 
 constexpr size_t kInfoMaxStack = 0x14;
-constexpr size_t kInfoNameTag = 0x48;  // GUID of a LocaTag
 constexpr uint8_t kGenericSlots = 4;  // InventoryCategory of ordinary slots
 constexpr float kWorldUnit = 1.0f / 4294967296.0f;
 constexpr uint64_t kMaxInventories = 4096;
@@ -309,6 +309,40 @@ std::string find_game_api(uint8_t* module, GameApi& api) {
     return missing;
 }
 
+InstanceQualities read_item_qualities(const GameApi& api, void* ecs, const uint8_t* action,
+                                       const std::vector<RawChest>& chests) {
+    // keen::ecs::ItemState. Only retain values, never pointers into the world.
+    struct State {
+        uint32_t inventory;
+        uint8_t slot, padding[3];
+        uint32_t item;
+        uint16_t damage, mask;
+        uint8_t rarity, level;
+        uint16_t reserved;
+    };
+    static_assert(sizeof(State) == 0x14 && offsetof(State, rarity) == 0x10);
+    const Reader reader(api, ecs, action);
+    InstanceQualities result;
+    for (const auto& chest : chests) {
+        if (!chest.accepts_deposits) continue;
+        for (const auto& cell : chest.cells) {
+            const auto& s = cell.stack;
+            if (!s.instance_id) continue;
+            State state{};
+            if (!reader.component(reader.entity(s.instance_id), param::kItemState, state) ||
+                state.item != s.item_id || state.inventory != cell.inventory || state.slot != cell.index ||
+                state.rarity > 4) continue;
+            // A zero level is valid for items without a level range (e.g. water containers).
+            if (!state.level) {
+                uint32_t range[2]{};
+                if (!read(s.info, item_info::kLevelRange, range) || range[0] || range[1]) continue;
+            }
+            result.emplace(s.instance_id, InstanceQuality{state.item, state.rarity, state.level});
+        }
+    }
+    return result;
+}
+
 BaseSnapshot read_base(const GameApi& api, void* ecs, const uint8_t* action) {
     const Reader reader(api, ecs, action);
     BaseSnapshot snapshot;
@@ -357,7 +391,7 @@ uint32_t max_stack(const uint8_t* info) {
 
 uint32_t name_text_id(const uint8_t* info) {
     uint8_t guid[16];
-    if (!read(info, kInfoNameTag, guid)) return 0;
+    if (!read(info, item_info::kNameTag, guid)) return 0;
     uint32_t hash = 0x811C9DC5;  // FNV-1a, how the game makes ids of its texts
     for (const auto byte : guid) hash = (hash ^ byte) * 0x01000193;
     return hash;

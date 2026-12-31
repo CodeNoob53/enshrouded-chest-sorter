@@ -441,12 +441,36 @@ Distribution distribute(const GameApi& game, const TransferApi& api, void* ecs, 
     if (const auto problem = sort_chests(game, ecs, action, changed, chests); !problem.empty()) {
         result.problem += (result.problem.empty() ? "" : "; ") + problem;
         result.must_stop = true;
+    } else {
+        result.after = std::move(chests);
+    }
+    return result;
+}
+
+OrderCheck finish_order(const GameApi& game, void* ecs, const uint8_t* action, std::vector<RawChest>& chests,
+                        const Rules& rules, const InstanceQualities& qualities) {
+    const auto ordered = [&](const RawChest& chest) {
+        std::vector<ItemStack> stacks;
+        for (const auto& cell : chest.cells)
+            if (cell.stack.item_id) stacks.push_back(cell.stack);
+        return is_sorted_by_rules(stacks, rules, qualities);
+    };
+    OrderCheck result;
+    std::set<uint32_t> retry;
+    for (const auto& chest : chests)
+        if (chest.accepts_deposits && !ordered(chest)) retry.insert(chest.id);
+    if (retry.empty()) return result;
+    result.retried.assign(retry.begin(), retry.end());
+    result.problem = sort_chests(game, ecs, action, retry, chests);
+    if (result.problem.empty()) {
+        for (const auto& chest : chests)
+            if (retry.contains(chest.id) && !ordered(chest)) result.unresolved.push_back(chest.id);
     }
     return result;
 }
 
 std::string tidy_chests(const GameApi& game, void* ecs, const uint8_t* action, std::vector<RawChest>& chests,
-                        const Rules& rules) {
+                        const Rules& rules, const InstanceQualities& qualities) {
     std::set<uint32_t> untidy;
     for (const auto& chest : chests) {
         std::set<uint32_t> parts;  // items with a stack that is not full
@@ -463,7 +487,7 @@ std::string tidy_chests(const GameApi& game, void* ecs, const uint8_t* action, s
             if ( stack.instance_id || stack.amount >= max_stack(stack.info)) continue;
             if (!parts.insert(stack.item_id).second) untidy.insert(chest.id);
         }
-        if (rules.size() != 0 && !is_sorted_by_rules(stacks, rules)) untidy.insert(chest.id);
+        if (rules.size() != 0 && !is_sorted_by_rules(stacks, rules, qualities)) untidy.insert(chest.id);
     }
     return untidy.empty() ? std::string() : sort_chests(game, ecs, action, untidy, chests);
 }

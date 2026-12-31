@@ -4,6 +4,7 @@
 #include <set>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "rules.h"
 
@@ -16,7 +17,18 @@ public:
     // How willingly two groups share a chest, usually 0..100.
     int affinity(uint32_t a, uint32_t b, const Rules& rules) const;
 
+    // Optional families within a parent. Unlisted kinds are neutral.
+    std::map<uint32_t, uint32_t> families;
     std::set<uint32_t> pair_categories;  // reserve room for close partners in these categories
+    // In order of preference when there are more categories than chests.
+    std::vector<std::pair<uint32_t, uint32_t>> category_pairs;
+    std::vector<std::pair<uint32_t, uint32_t>> overflow;  // group, receiving category
+    int split_percent = 25;
+    int merge_percent = 10;
+    int merge_stacks = 1;
+
+    bool can_split(size_t stacks, uint32_t slots) const;
+    bool should_merge(size_t stacks, uint32_t slots) const;
     int same_category = 50;   // for pairs that [affinity] does not mention
     int other_category = 0;   // the same, if the categories differ
     int shared_chest = 30;    // the chest is shared by several groups anyway

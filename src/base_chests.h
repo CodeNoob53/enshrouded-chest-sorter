@@ -64,6 +64,9 @@ struct BaseSnapshot {
 // ecs and action are the arguments of sortInventory.
 BaseSnapshot read_base(const GameApi& api, void* ecs, const uint8_t* action);
 
+InstanceQualities read_item_qualities(const GameApi& api, void* ecs, const uint8_t* action,
+                                       const std::vector<RawChest>& chests);
+
 // A pointer from the action context, or null.
 void* read_parameter(const uint8_t* action, size_t offset);
 

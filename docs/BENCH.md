@@ -23,7 +23,7 @@ belongs to the game and must not be committed.
 
 ## Replay a base
 
-With `log_plan = 1` and `snapshot = 1`, sorting a magic chest replaces
+In a `dev` build with `log_plan = 1` and `snapshot = 1`, sorting a magic chest replaces
 `plugins/chest-sorter.snapshot`. Copy it before pressing Sort again. It
 includes player-chosen names, so keep it local. The log shows the in-session
 entity ID and occupied/total slots. The row number can change between sorts.

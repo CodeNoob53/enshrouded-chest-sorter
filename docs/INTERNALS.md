@@ -69,7 +69,21 @@ the field, then a 32-bit length. It holds names like `Material_T4_Iron_Bar`.
    original is replaced completely, so no trampoline is needed.
 4. The first sort uses the game order. Only follow-up calls for confirmed
    magic chests group stacks by group, subgroup, pattern, tier, name, id and amount.
-   Stacks of one item always stay adjacent because the game merges neighbours.
+   Within each group and subgroup, items sharing a name GUID form a block
+   at the first variant's position. The sorter compares rarity first, then
+   level, both descending. Exact ties retain the previous order, keeping
+   mergeable stacks adjacent. Missing GUIDs use exact internal names.
+
+The sorter copies rarity and level from the 20-byte `keen::ecs::ItemState`
+component of each item entity (offsets `0x10` and `0x11`). It verifies the
+inventory, slot, item ID and rarity range. Level zero is valid only if
+both bounds of `ItemInfo.itemLevelRange` at `0x678` are zero. Missing
+instance data falls back to catalog rarity and a fixed level if known.
+
+After transfers, the sorter checks actual slot order and retries only
+out-of-order chests once, without repeating transfers. In `dev` builds
+with `log_plan`, the final report shows slots, levels and rarities (0–4)
+for duplicate IDs and flags missing instance data with a question mark.
 
 If the rules are missing or sorting fails, the game's own order is used.
 
@@ -96,6 +110,7 @@ only reads memory and calls lookups that change nothing.
 | `0x148` | `Inventory`: 8 stacks                                    |
 | `0x150` | `DynamicInventoryCraftingStock`: the choice of the player |
 | `0x160` | `InventorySetup`: up to 16 linked inventories            |
+| `0x168` | `ItemState`: slot, item ID, rarity and level             |
 
 3. Lookups: base inventories `0x140475DC0`, entity `0x1409B93F0`, component
    `0x1409C6270`, shared component `0x1409C69D0`, current player `0x1409C6710`,

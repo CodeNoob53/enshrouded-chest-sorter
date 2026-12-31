@@ -32,9 +32,10 @@ namespace fs = std::filesystem;
 // Recursive: sorting a chest from inside of distribute comes back to sort_replacement.
 std::recursive_mutex g_mutex;
 // Only the follow-up sorts of confirmed magic chests use the grouping rules.
-thread_local bool g_magic_sort = false;
+thread_local const InstanceQualities* g_magic_sort = nullptr;
 struct MagicSortScope {
-    bool previous = std::exchange(g_magic_sort, true);
+    const InstanceQualities* previous;
+    explicit MagicSortScope(const InstanceQualities& values) : previous(std::exchange(g_magic_sort, &values)) {}
     ~MagicSortScope() { g_magic_sort = previous; }
 };
 fs::path g_directory;
@@ -47,7 +48,7 @@ Balance g_balance;
 LayoutStore g_store;
 Layout g_layout;
 bool g_layout_saved = false;
-std::map<uint32_t, std::optional<ChestPosition>> g_positions;
+std::map<uint32_t, std::pair<std::optional<ChestPosition>, size_t>> g_positions;
 GameApi g_game{};
 TransferApi g_transfer{};
 bool g_can_transfer = false;
@@ -66,6 +67,7 @@ std::string now() {
     return text;
 }
 
+#if MOD_DEV_BUILD
 void log(const std::string& text) {
     std::ofstream file(g_directory / "chest-sorter.log", std::ios::app);
     file << text << '\n';
@@ -79,6 +81,11 @@ void start_log() {
     if (const auto size = fs::file_size(path, error); !error && size > kMaxSize) fs::remove(path, error);
     log("\n=== " + now() + " Enshrouded Chest Sorter " MOD_FULL_VERSION);
 }
+
+#else
+void log(const std::string&) {}
+void start_log() {}
+#endif
 
 // Picks up edits of the ini file while the game is running.
 void reload_rules_if_changed() {
@@ -95,6 +102,11 @@ void reload_rules_if_changed() {
     g_store.configure(g_directory / "chest-sorter-layouts", text);
     g_rules = Rules::parse(text);
     g_options = read_chest_options(text);
+#if !MOD_DEV_BUILD
+    // Keep the same INI and layout fingerprint across public and dev builds.
+    g_options.log_plan = false;
+    g_options.snapshot = false;
+#endif
     g_balance = Balance::parse(text, g_rules);
     g_config_time = time;
     log("Loaded " + std::to_string(g_rules.size()) + " groups from chest-sorter.ini");
@@ -114,7 +126,7 @@ void sort_replacement(ItemStack* begin, ItemStack* end, bool) noexcept {
                     : "First sort: item names are readable");
         }
         if (g_rules.size() != 0) {
-            sort_by_rules(begin, end, g_rules);
+            sort_by_rules(begin, end, g_rules, *g_magic_sort);
             return;
         }
     } catch (const std::exception&) {
@@ -139,7 +151,7 @@ void stop_moving(const std::string& reason, bool ukrainian) {
 
 // Lets the game carry out the plan and tells the player what has happened. Returns
 // true if everything lies where the plan wants it.
-bool move_items(void* ecs, const uint8_t* action, const std::vector<RawChest>& raw, const std::vector<Chest>& chests,
+bool move_items(void* ecs, const uint8_t* action, std::vector<RawChest>& raw, const std::vector<Chest>& chests,
                 const Plan& plan, const ChestNames& names, bool ukrainian) {
     const auto say = [&](const char* in_ukrainian, const char* in_english) {
         return std::string(ukrainian ? in_ukrainian : in_english);
@@ -148,7 +160,7 @@ bool move_items(void* ecs, const uint8_t* action, const std::vector<RawChest>& r
         log(say("Перенесення вимкнене, причина вище в журналі", "Moving is off, see the messages above"));
         return false;
     }
-    const auto result = distribute(g_game, g_transfer, ecs, action, raw, plan);
+    auto result = distribute(g_game, g_transfer, ecs, action, raw, plan);
     if (g_options.log_plan && (plan.moves.empty() || !result.moved.empty())) {
         log(report(chests, {result.moved, plan.no_space}, names, ukrainian, true));
     }
@@ -164,7 +176,19 @@ bool move_items(void* ecs, const uint8_t* action, const std::vector<RawChest>& r
         log(say("Перевірено: у ящиках усе, що має бути, нічого не зникло.",
                 "Checked: the chests hold what they should, nothing is missing."));
     }
-    return result.problem.empty() && !result.must_stop;
+    if (result.must_stop || !result.problem.empty()) return false;
+    auto& final_chests = result.moved.empty() ? raw : result.after;
+    const auto check = finish_order(g_game, ecs, action, final_chests, g_rules, *g_magic_sort);
+    if (!check.problem.empty()) {
+        stop_moving(check.problem, ukrainian);
+        return false;
+    }
+    if (g_options.log_plan) {
+        for (auto id : check.retried) log("Retried slot order for chest #" + std::to_string(id));
+        for (auto id : check.unresolved) log("WARNING: slot order still differs for chest #" + std::to_string(id));
+        log(report_rarity(final_chests, *g_magic_sort));
+    }
+    return true;
 }
 
 void rename_later(const BaseSnapshot& snapshot, const std::vector<Chest>& chests, bool ukrainian, bool moved) {
@@ -251,15 +275,18 @@ void distribute_items(void* ecs, const uint8_t* action) {
                 (raw.name_id ? std::to_string(*raw.name_id) : raw.name_problem.empty() ? "absent" : "unreadable"));
         }
     }
+#if MOD_DEV_BUILD
     if (g_options.log_plan && g_options.snapshot) {
         std::ofstream file(g_directory / "chest-sorter.snapshot", std::ios::binary);
         file << bench_snapshot(snapshot.chests);
         file.close();
         if (!file) log("Cannot write chest-sorter.snapshot");
     }
+#endif
     if (!g_can_transfer || g_rules.size() == 0) return;
-    const MagicSortScope magic_sort;
-    if (const auto problem = tidy_chests(g_game, ecs, action, snapshot.chests, g_rules); !problem.empty()) {
+    const auto qualities = read_item_qualities(g_game, ecs, action, snapshot.chests);
+    const MagicSortScope magic_sort(qualities);
+    if (const auto problem = tidy_chests(g_game, ecs, action, snapshot.chests, g_rules, qualities); !problem.empty()) {
         stop_moving(problem, ukrainian);
         return;
     }
@@ -279,7 +306,7 @@ void distribute_items(void* ecs, const uint8_t* action) {
     if (persist) {
         decltype(g_positions) positions;
         for (const auto& c : snapshot.chests)
-            if (c.accepts_deposits) positions.emplace(c.id, c.position);
+            if (c.accepts_deposits) positions.emplace(c.id, std::make_pair(c.position, c.cells.size()));
         if (positions != g_positions) {
             g_positions = std::move(positions);
             g_layout_saved = false;  // An imported layout still needs its position file.
@@ -321,10 +348,9 @@ void install_chest_log(uint8_t* module, uint8_t* sort_routine) {
         log("Chest log is off, not recognised in this game version: " + missing);
         return;
     }
-    log(redirect_call(g_game.sort_inventory_call, spare_code(sort_routine, 0),
-                      reinterpret_cast<const void*>(&sort_inventory_replacement))
-            ? "Chest log is ready"
-            : "Chest log is off, could not patch memory");
+    const bool installed = redirect_call(g_game.sort_inventory_call, spare_code(sort_routine, 0),
+                                         reinterpret_cast<const void*>(&sort_inventory_replacement));
+    log(installed ? "Chest log is ready" : "Chest log is off, could not patch memory");
     const auto unknown = find_transfer_api(module, g_transfer);
     g_can_transfer = unknown.empty();
     if (!g_can_transfer) log("Moving is off, not recognised in this game version: " + unknown);

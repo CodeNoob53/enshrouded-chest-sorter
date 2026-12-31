@@ -60,6 +60,8 @@ back to `0` still lets the sorter update its own labels.
 After the game confirms a rename, the sorter saves the position, capacity
 and exact label in a `.name` file in `plugins/chest-sorter-layouts/`.
 These records survive restarts and changes to the INI, including `stability`.
+Upgrading a chest in place keeps automatic sorting active if the label
+still matches. The sorter updates the recorded capacity.
 When the sorter clears a label because the contents have no common name,
 it keeps managing that chest. Giving it a personal label still protects it.
 
@@ -74,9 +76,14 @@ from an older version, the sorter treats the existing label as yours.
 
 Retyping the same label is indistinguishable from leaving it alone. This
 also applies to a replacement chest or one in another world with the same
-position, capacity and label.
+position and label and an equal or larger capacity.
 
 ### Diagnostics
+
+Only `dev` builds write logs and chest snapshots. Public releases,
+including `alpha`, `beta` and `rc`, ignore both settings and leave
+existing diagnostics untouched. All builds still remember chest layouts
+and labels assigned by the sorter.
 
 - `log_plan = 1` logs transfers, name changes, chest coordinates and capacity
   problems in `plugins/chest-sorter.log`. At `0` status messages and errors
@@ -141,10 +148,41 @@ Subgroup rules run within the selected parent group. Their order controls
 the order inside that group. For example, move the `Logs` line above `Twigs`
 to put logs before twigs within `Wood`.
 
+In magic chests, items with the same name within a subgroup sit together,
+rarest first. Higher levels come first when rarities match. For example,
+a legendary level 5 staff comes before an epic level 7 staff of the same
+name. The sorter checks each copy separately, even
+when two copies share an item ID. If instance details are unavailable, it
+uses the rarity from the game catalog.
+
 When a subgroup fills a typical chest, it can get its own chest and name,
 such as “Maces”. The sorter uses the middle capacity in a sorted list of
 eligible chests. Weapons spread over several chests might be labeled
 “Swords, Axes” and “Bows, Wands”.
+
+### Which subgroups share a chest
+
+When weapons span several chests, the sorter tries to separate melee and
+ranged weapons. Within ranged weapons, wands prefer staves over bows.
+
+```ini
+[subgroup_families]
+Melee = Daggers, Great swords, Swords, Great axes, Axes, Maces, Hammers
+Ranged = Bows, Wands, Staves
+
+[affinity]
+Wands = Staves 100
+```
+
+Use any family name on the left and names from `[subgroups]` on the right.
+List each subgroup once. Unlisted subgroups are neutral.
+
+The sorter compares the sum of pair scores relative to `same_category`
+within a parent group. Ties favor fewer pairs from different families.
+It moves a subgroup only if the entire subgroup fits. Five wands stay
+together if the chest with staves has only four free slots.
+This check also applies to saved layouts. It only refines chests holding
+subgroups of a single group. Mixed chests keep their space for overflow.
 
 ## Categories
 
@@ -240,6 +278,38 @@ falls below `same_category`.
 Use integers for numeric `[balance]` settings and `[affinity]` scores.
 The parser clamps them to −1000 through 1000. Start with 0 to 100 for pairs.
 
+### When chests are scarce
+
+The sorter counts slots after merging stacks. A stack of 500 arrows takes
+one slot, while five swords take five. The largest categories get the
+largest chests. Among equal sizes, the sorter tries to keep items in place.
+
+When categories outnumber chests, the sorter combines pairs in file order
+until it has enough chests.
+
+```ini
+[category_pairs]
+Equipment = Ammunition
+Supplies = Animal care
+Resources = Construction
+
+[overflow]
+Supplies = Plants, Animal parts, Seedlings, Alchemy
+Equipment = Cloth, Leather, Metal, Gemstones
+Resources = Workshops, Tools
+```
+
+If a pair is too large, the sorter looks for room for whole groups. In
+`[overflow]`, put the receiving category on the left and the groups it can
+take on the right, in order of preference. For example, cloth can join
+equipment. The sorter tries to keep other leftovers in one mixed chest.
+Sort again after adding or upgrading a chest to reclaim the space.
+
+If a group cannot fit or chests outnumber categories, the regular group
+and subgroup planner takes over. Add both sections to an older INI to
+enable these rules. An empty or missing `[category_pairs]` section keeps
+the regular planner.
+
 ### Remembering assignments
 
 Saving requires `stability > 0` and either `assign = 1` or `rename_chests = 1`. Logging and snapshots may both be off.
@@ -249,6 +319,12 @@ After a successful sort, the mod saves group assignments under
 chests by exact coordinates and capacity. Names, list order and temporary
 IDs can change. Identical arrangements at identical coordinates share a
 file even in different worlds.
+
+After an upgrade, the sorter first looks for an exact match. If the file
+does not exist yet, it tries the latest valid layout with the same positions
+and settings. One or more chests may grow, but none may shrink. The sorter
+keeps existing assignments where possible and can use the new space for
+overflow from the same groups.
 
 When you add empty, unnamed chests, the sorter can reuse the saved layout
 if the rest of the base still matches. A missing match, damaged file or
@@ -270,16 +346,31 @@ slots and four rings are stored with weapons, two rings move back. The
 others stay with the weapons until more room opens up. Protected chests
 never give up items.
 
-### When the sorter uses a spare chest
+### When a group gets its own chest
 
-After top-ups and overflow, the sorter can move one whole group from a
-mixed chest to an empty one. For example, with 12 stacks of potions and
-5 stacks of food, only the 5 food stacks move. No other chest needs to
-make room.
+After top-ups and overflow, the sorter checks how many slots a group occupies
+after merging stacks. When related groups fit together, these settings apply.
 
-The sorter prefers splits that leave one group in each chest. Next it
-separates groups with lower `[affinity]` and breaks ties by moving fewer
-stacks. It skips groups that do not fit or already span multiple chests.
+```ini
+[balance]
+split_percent = 25
+merge_percent = 10
+merge_stacks = 1
+```
+
+- `split_percent` sets the minimum share of the available chest required
+  for a separate group. With 24 slots the default requires six stacks.
+- `merge_percent` returns a dedicated group to related storage at or below
+  this percentage. With 24 slots this means at most two stacks. At three
+  to five stacks the previous arrangement stays in effect.
+- `merge_stacks` also returns this many stacks or fewer regardless of the
+  percentage. A single ore stack can rejoin metal even in an eight-slot
+  chest where it occupies 12.5%. Set to zero to disable this rule.
+
+The split percentage is clamped to 1–100 and the merge percentage to zero
+through one less than the split percentage. Merging takes priority if both
+thresholds apply. A group can still use a separate chest if shared storage
+is full. Protected chests keep their usual rules.
 
 ## Names and translations
 

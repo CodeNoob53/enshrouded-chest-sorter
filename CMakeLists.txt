@@ -24,6 +24,11 @@ else()
   set(MOD_VERSION "0.0.0")
   set(MOD_FULL_VERSION "0.0.0-dev")
 endif()
+# Both development and public packages use the Release compiler configuration.
+set(MOD_DEV_BUILD 0)
+if(MOD_FULL_VERSION MATCHES "-dev([.]|$)")
+  set(MOD_DEV_BUILD 1)
+endif()
 message(STATUS "Version ${MOD_FULL_VERSION}")
 project(EnshroudedChestSorter VERSION ${MOD_VERSION} LANGUAGES CXX RC)
 

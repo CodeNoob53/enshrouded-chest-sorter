@@ -187,18 +187,21 @@ class Prepare(unittest.TestCase):
     @unittest.skipUnless(shutil.which("cmake"), "requires CMake")
     def test_binary_version(self):
         prefix = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8").split("project(")[0]
+        prefix += 'file(WRITE "diagnostics.txt" "${MOD_DEV_BUILD}")\n'
         Path("version.cmake").write_text(prefix, encoding="utf-8")
-        def version(*args):
-            return subprocess.run(["cmake", *args, "-P", "version.cmake"], check=True,
-                                  capture_output=True, text=True).stdout.strip()
+        def version(*args, diagnostics=True):
+            result = subprocess.run(["cmake", *args, "-P", "version.cmake"], check=True,
+                                    capture_output=True, text=True).stdout.strip()
+            self.assertEqual(Path("diagnostics.txt").read_text(), "1" if diagnostics else "0")
+            return result
         self.assertRegex(version(), r"Version 0\.2\.1-dev\.1\+[0-9a-f]+$")
         self.assertIn("Version 0.3.0-dev.2+abc", version("-DDEV_BUILD=0.3.0-dev.2+abc"))
         self.prepare(level="medium", stage="beta")
-        self.assertEqual(version(), "-- Version 0.3.0-beta.1")
+        self.assertEqual(version(diagnostics=False), "-- Version 0.3.0-beta.1")
         self.git("commit", "-q", "--allow-empty", "-m", "fix: another")
         self.assertRegex(version(), r"Version 0\.3\.0-dev\.1\+[0-9a-f]+$")
         self.prepare(stage="release")
-        self.assertEqual(version(), "-- Version 0.3.0")
+        self.assertEqual(version(diagnostics=False), "-- Version 0.3.0")
 
     def test_cycle(self):
         dev = self.prepare(level="medium", stage="dev")

@@ -7,6 +7,17 @@ project follows [Semantic Versioning](https://semver.org).
 
 ### Fixed
 
+- Reuse saved group assignments after chest upgrades, even if the game changes chest IDs.
+- Keep automatic labels when a chest is upgraded in place with its name intact.
+- Use configurable subgroup families and pair scores when sharing chests,
+  including melee and ranged weapons and the preference for wands with staves.
+- Keep related small groups together with configurable split and merge
+  thresholds. Avoid transferring stacks back and forth between a group
+  and its own subgroups. Reuse available slots when subgroup storage fills.
+- Give larger groups priority when splitting mixed chests. Reuse a chest
+  the sorter named if its only stack fits alongside related items.
+- Write logs and chest snapshots only in development builds. Public releases
+  and previews leave existing diagnostic files untouched.
 - Return overflow stacks from shared chests when space opens in a dedicated
   chest, even if the saved layout accepts the group in both places.
 - Use the final distribution to resolve duplicate chest names. A chest
@@ -14,6 +25,12 @@ project follows [Semantic Versioning](https://semver.org).
 
 ### Added
 
+- Group categories by occupied slots on small bases. Configure which
+  categories share a chest in `[category_pairs]` and where excess groups
+  go in `[overflow]`. Add both sections when upgrading an existing INI.
+- Keep same-name items together in magic chests, rarest first, then highest
+  level. Read each copy’s rarity even when several copies share one item ID.
+  Verify the final slot order and retry affected chests once if needed.
 - Split mixed chests into available empty chests after top-ups and overflow.
   Reuse an existing layout when adding empty, unnamed chests to a matching base.
 
